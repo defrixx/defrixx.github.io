@@ -9,7 +9,8 @@ WORKDIR /app
 COPY --chown=10001:10001 requirements.lock /app/requirements.lock
 COPY --chown=10001:10001 LICENSE NOTICE /app/
 COPY --from=dependencies /opt/venv /opt/venv
-RUN /opt/venv/bin/python -m pip uninstall -y pip \
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client libcrypto3 libssl3 \
+    && /opt/venv/bin/python -m pip uninstall -y pip \
     && /usr/local/bin/python -m pip uninstall -y pip \
     && addgroup -g 10001 app \
     && adduser -D -H -u 10001 -G app app \
