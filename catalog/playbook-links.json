@@ -22,8 +22,8 @@
       "pinned_path": "analyzer/sources/content/ai-security/mcp-security/playbook.ru.md",
       "playbook_path": "content/ai-security/mcp-security/playbook.ru.md",
       "pinned_sha256": "6f43c0dd7a5c9102416a48c97c5184290db07760d7dd8ba7eed9ebe4fadee245",
-      "current_sha256": "6f43c0dd7a5c9102416a48c97c5184290db07760d7dd8ba7eed9ebe4fadee245",
-      "status": "same"
+      "current_sha256": "511343928da0b85c0b1ce69c5c5ec04aa2a6998f3bdb341f8dfa84a371016731",
+      "status": "changed"
     },
     {
       "source_id": "04-owasp-llm-top-10",
