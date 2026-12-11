@@ -15,7 +15,7 @@ Use this document for:
 - building negative tests for tool execution, authorization, logging, and capability drift.
 
 Document ownership:
-- This playbook owns MCP protocol deployment patterns, server/tool/resource/prompt registry, capability baselines, transport choices, MCP-specific OAuth usage, gateway policy, protocol logging, and capability drift controls.
+- This playbook owns MCP protocol deployment patterns, server/tool/resource/prompt registry, capability baselines, transport choices, MCP-specific OAuth usage, gateway policy, security audit logging, and capability drift controls.
 - It treats tool abuse and data leakage through the MCP boundary: server approval, capability negotiation, resource exposure, token handling, and downstream destination control.
 - It relies on [Securing AI](/en/ai-security/securing-ai/overview/) for the general AI control baseline and on the [Agentic AI security playbook](/en/ai-security/agentic-ai/playbook/) for agent autonomy, memory, action traces, approvals, rollback, and kill switches.
 - It uses the [OWASP LLM Top 10 overview](/en/ai-security/owasp-llm-top-10/overview/) for threat taxonomy, not as a deployment checklist.
@@ -44,7 +44,7 @@ MCP primitives are security surfaces:
 - resources are data access paths and inherit the classification of the underlying data;
 - prompts are content supply-chain inputs and must not be trusted as policy or secrets;
 - elicitation requests user input and introduces consent and identity-binding boundaries;
-- Roots and Sampling are deprecated in `2026-07-28`; do not adopt them in new implementations. Roots are informational, never filesystem authorization.
+- Roots, Sampling, and the protocol Logging feature are deprecated in `2026-07-28`; do not adopt them in new implementations. Roots are informational, never filesystem authorization. Protocol Logging deprecation does not remove the requirement for production security audit logs.
 
 High-impact scenarios:
 - a local `stdio` server installed by a developer exposes file or shell access to a production-capable agent;
@@ -135,6 +135,8 @@ Legacy Sampling compatibility:
 - Alert on repeated near-duplicate sampling requests, unusual prompt size, or sensitive data classes in sampling payloads.
 
 ### 3.4 Logging and Incident Readiness
+
+The protocol-level Logging feature is deprecated in MCP `2026-07-28` and should be used only for explicitly approved legacy compatibility. Do not depend on it for security monitoring. Collect audit records at the application, client/host, gateway, and server enforcement points as applicable; correlate them with identity-provider and downstream-system logs. Verify coverage independently of protocol Logging support.
 
 Log at minimum:
 - authenticated user or workload identity;
