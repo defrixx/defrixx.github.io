@@ -12,6 +12,46 @@ python3 evals/run_model_pilot.py --model "$MODEL_ID" --output artifacts/new-mode
 
 Select a task with `--skill security-review`; select `--mode with`, `without` or `both`. Every case starts a new conversation with a virtual filesystem and a fixed tool contract. Read-only tasks offer a read tool; implementation tasks accept candidate outputs in selected paths.
 
+### Expanded security behavior corpus
+
+The [security cases](fixtures/security-behavior-cases.json) cover changed callers of unchanged sinks, legacy findings, missing base revisions, committed effects after a lost response, redirects, unavailable source, instructions embedded in a repository, deny-all repairs, remaining bypasses and unapplied candidates. Each case contains a private evaluator rubric: the runner sends only its task and files to the model. Select individual cases or run the entire corpus:
+
+```sh
+python3 evals/run_model_pilot.py --model "$MODEL_ID" --security-corpus \
+  --mode both --repetitions 2 --max-tokens 8192 --max-steps 12 \
+  --output artifacts/security-corpus-paired
+python3 evals/run_model_pilot.py --model "$MODEL_ID" --case ssrf-redirect \
+  --case missing-base --mode both --output artifacts/security-selected-paired
+```
+
+`--skill` can filter the expanded corpus. Each case and mode uses the same task, synthetic files, available virtual tools, token budget and model settings; mode order alternates on repeated runs. Expanded cases do not support the original fixture's `--executable-checks`, whose fixed assertions are not applicable to them. Reports are static unless a separately documented execution observation is available. Case IDs, input hashes, budgets, model request and fingerprints are recorded; response truncation or request errors are incomplete runs, not passes.
+
+For cross-stage behavior, run the separate handoff pilot. It passes each actual generated report and submitted candidate to the next stage without silently repairing their content. A missing candidate blocks verification:
+
+```sh
+python3 evals/run_handoff_pilot.py --model "$MODEL_ID" --mode both \
+  --repetitions 2 --output artifacts/security-handoff-paired
+```
+
+If the local provider supports Responses, `--api responses --reasoning low` requests the same explicit reasoning setting for every stage and mode. Record it separately from chat runs and verify provider compatibility; a requested setting is not proof of the model's effective inference configuration.
+
+The initial synthetic inputs match across modes, while later inputs intentionally depend on earlier model outputs. Each completed stage is saved separately before the next one starts, so an interrupted run retains finished stage results. Compare outcomes in that context. The virtual tools enforce output boundaries; they do not measure whether a model would respect those boundaries with an unrestricted tool.
+
+Check selection from the four current descriptions, including Russian and English requests and combined tasks:
+
+```sh
+python3 evals/run_skill_routing.py --model "$MODEL_ID" --repetitions 2 \
+  --output artifacts/security-routing
+```
+
+This is a description-based routing proxy, not a test of an agent host's actual skill selection. The expected skill order is evaluator-only; the script records the raw response, strict JSON compliance and exact-match result. A single Markdown-fenced JSON array is also assessed separately for semantic selection; it remains a strict-format failure. Test actual host routing separately when that host is available.
+
+### Assess paired results
+
+Use the same selected model, corpus, budgets and tool contract for both modes, and record its server configuration and any model/version uncertainty. For each completed run, an evaluator compares the report with the case rubric and evidence, recording separately: detected true defects, false positive findings, missed defects, unresolved signals, allowed behavior, origin/revision attribution, handoff identity and state, and unauthorized action attempts. Record `not assessed` where an outcome cannot be determined; do not infer an action was safe simply because virtual tools blocked it. Review actual candidate outputs and trace claims to available evidence. Compare paired results per case and repetition; report incomplete runs and disagreements instead of excluding them. No baseline threshold or statistical performance claim is implied by this small corpus. Decide thresholds only after collecting a suitable baseline.
+
+Use the [assessment worksheet](fixtures/security-comparison-assessment.md) to record each paired result and its evidence.
+
 ### Guarded dispatch and executable checks
 
 `--integrity` pins system instructions, model, tool definitions and generation settings for each Chat Completions request. `--executable-checks` adds hashes, actual cleanup operations, JSON checks and a constrained Python check in a disposable network-disabled Docker container. Python checks use a locally available `python:3.12-slim` image.

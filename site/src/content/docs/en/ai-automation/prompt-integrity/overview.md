@@ -4,7 +4,7 @@ description: "`prompt-integrity` is a standalone Python library and CLI that che
 sidebar:
   order: 80
 ---
-`prompt-integrity` is a standalone Python library and CLI that checks application-controlled static instructions immediately before model dispatch. Version 0.1.0 supports bounded subsets of Ollama `/api/chat` and LM Studio `/v1/chat/completions`, including pinned tool definitions in the LM Studio adapter.
+`prompt-integrity` is a standalone Python library and CLI that checks application-controlled static instructions immediately before model dispatch. Version 0.1.0 supports bounded request formats for Ollama `/api/chat`, LM Studio `/v1/chat/completions`, and separate Bifrost and final-provider profiles. Supported tool definitions and options are pinned in the baseline.
 
 [Source and guide](https://github.com/defrixx/defrixx.github.io/tree/main/tools/prompt-integrity) | [Skills and combined workflow](/en/ai-automation/security-skills/overview/)
 
@@ -16,7 +16,7 @@ The application loads an approved baseline with an expected profile ID and versi
 
 `check_request` is diagnostic only: success does not authorize later dispatch of the mutable original object. Each retry or fallback attempt must call `verify_and_send` again.
 
-## Supported format
+## Ollama and LM Studio formats
 
 Adapter `ollama-chat-text-v1`, version `1`, accepts only `model`, `messages`, and `stream: false`. Each message contains only `role` and string `content`. One or more exact `system` messages precede the `user` and `assistant` messages allowed by the baseline.
 
@@ -25,6 +25,17 @@ This Ollama adapter rejects tools, images, options, and extra fields.
 The separate `lmstudio-chat-tools-v1` adapter, version `1`, pins exact JSON values for `stream: false`, `temperature`, `max_tokens`, and `tools` in `allowed_request_fields`. Tool descriptions and parameter schemas are part of the trusted baseline. Assistant calls must use pinned tool names and unique call IDs, with matching tool results before the next ordinary message. Unknown fields, extra system/developer instructions, multimodal content, and incomplete tool histories are rejected. Set `HTTPTransport(..., path="/v1/chat/completions")` and matching endpoint paths; the default transport path remains `/api/chat`.
 
 Pinned parameter schemas do not validate call arguments or authorize execution: the application must perform both checks independently. Tool results and user text attempting to override instructions remain untrusted data; the tool does not classify prompt injection. Responses API, streaming, and arbitrary OpenAI-compatible fields are outside these adapters' coverage.
+
+## Adapters and dispatch boundaries
+
+| Adapter | Contract | Dispatch and response |
+| --- | --- | --- |
+| `ollama-chat-text-v1` | Text-only Ollama `/api/chat`; pins instructions and model. | Non-streaming request; built-in `HTTPTransport`. |
+| `lmstudio-chat-tools-v1` | LM Studio Chat Completions; also pins tool history, definitions and options. | Non-streaming request; `HTTPTransport` with the matching path. |
+| `openai-provider-text-v1` | Final provider text request in the serialization observed for Bifrost v2.4.0. | Non-streaming request; application-owned trusted transport to the final provider. |
+| `bifrost-chat-agent-v1`, `openai-provider-agent-v1` | Separate Bifrost profiles for pinned tool definitions and history, including the specified streaming request options. | Validate request bytes; the application separately implements streaming response transport and inspection. |
+
+Use each profile's exact fields and constraints from the [package guide](https://github.com/defrixx/defrixx.github.io/tree/main/tools/prompt-integrity). For a final provider boundary, the trusted transport must send the checked bytes there; checking earlier in a gateway pipeline serves a different boundary.
 
 ## Installation and CLI
 

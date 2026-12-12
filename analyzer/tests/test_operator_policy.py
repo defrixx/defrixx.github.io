@@ -27,11 +27,7 @@ class OperatorPolicyTests(unittest.TestCase):
         self.client = TestClient(create_app(self.root), base_url=ORIGIN)
         self.client.__enter__()
         self.addCleanup(self.client.__exit__, None, None, None)
-        token = (self.root / "bootstrap.token").read_text()
-        login = self.client.post(
-            "/api/v1/session/bootstrap", json={"token": token}, headers={"Origin": ORIGIN}
-        ).json()
-        self.headers = {"Origin": ORIGIN, "X-CSRF-Token": login["csrf_token"]}
+        self.headers = {"Origin": ORIGIN}
         self.store = Store(self.root / "app.sqlite3")
         self.addCleanup(self.store.close)
         self.registry = Registry(self.store)
@@ -145,15 +141,15 @@ class OperatorPolicyTests(unittest.TestCase):
             self.assertEqual(local.status_code, 200)
             self.assertFalse(local.json()["permission_granted"])
 
-    def test_invalid_operator_env_refuses_start_without_rotating_existing_bootstrap(self):
+    def test_invalid_operator_env_refuses_start_without_changing_existing_data(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with TestClient(create_app(root), base_url=ORIGIN):
                 pass
-            token = (root / "bootstrap.token").read_bytes()
+            database = (root / "app.sqlite3").read_bytes()
             with patch.dict(os.environ, {"APP_DENY_EXTERNAL_EGRESS": "not-a-boolean"}):
                 with self.assertRaisesRegex(ValueError, "invalid_operator_egress_policy"):
                     create_app(root)
-            self.assertEqual((root / "bootstrap.token").read_bytes(), token)
+            self.assertEqual((root / "app.sqlite3").read_bytes(), database)
             with TestClient(create_app(root), base_url=ORIGIN) as client:
                 self.assertEqual(client.get("/health").status_code, 200)

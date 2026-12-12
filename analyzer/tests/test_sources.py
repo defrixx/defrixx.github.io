@@ -169,11 +169,7 @@ class SourceTests(unittest.TestCase):
         self.app.state.source_root = self.mount
         self.client = TestClient(self.app, base_url=ORIGIN)
         self.client.__enter__()
-        token = (self.data / "bootstrap.token").read_text()
-        login = self.client.post(
-            "/api/v1/session/bootstrap", json={"token": token}, headers={"Origin": ORIGIN}
-        ).json()
-        self.headers = {"Origin": ORIGIN, "X-CSRF-Token": login["csrf_token"]}
+        self.headers = {"Origin": ORIGIN}
         self.pid = self.client.post(
             "/api/v1/projects", json={"name": "Source A"}, headers=self.headers
         ).json()["id"]

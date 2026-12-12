@@ -5,7 +5,9 @@ from pathlib import Path
 
 def inventory(root):
     result = {}
-    for path in sorted((root / 'skills').rglob('*.md')):
+    paths = list((root / 'skills').rglob('*.md'))
+    paths += list((root / 'tools/sensitive-data-cleanup/references').rglob('*.md'))
+    for path in sorted(paths):
         for identifier in re.findall(r'^### (SD-[A-Z0-9]+-\d{3}\.C\d{2})\b', path.read_text(), re.M):
             result[identifier] = str(path.relative_to(root))
         if path.parent.name == 'stacks' or path.name == 'acceptance-conditions.md':

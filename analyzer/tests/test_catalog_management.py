@@ -22,12 +22,7 @@ class CatalogManagementTests(unittest.TestCase):
         self.root = Path(self.directory.name)
         self.client = TestClient(create_app(self.root, ORIGIN), base_url=ORIGIN)
         self.client.__enter__()
-        login = self.client.post(
-            "/api/v1/session/bootstrap",
-            json={"token": (self.root / "bootstrap.token").read_text()},
-            headers={"Origin": ORIGIN},
-        ).json()
-        self.headers = {"Origin": ORIGIN, "X-CSRF-Token": login["csrf_token"]}
+        self.headers = {"Origin": ORIGIN}
         self.pid, self.other = [
             self.client.post("/api/v1/projects", json={"name": name}, headers=self.headers).json()[
                 "id"

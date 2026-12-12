@@ -19,7 +19,6 @@ Before updating, finish or cancel active runs and create a backup. Then build th
 ```sh
 docker compose up -d --build app
 docker compose ps
-docker compose exec app python -m spec_enricher.cli bootstrap-url
 ```
 
 Re-enter session credentials. If backend methodology changed, create a new analysis rather than resuming an incompatible run. Existing history remains readable.
@@ -42,7 +41,6 @@ To restore into an empty installation using a compatible app version, place the 
 docker compose stop app
 docker compose run --rm --no-deps app python -m spec_enricher.cli restore --input /backups/backup-local.tar.gz
 docker compose up -d app
-docker compose exec app python -m spec_enricher.cli bootstrap-url
 ```
 
 Restore rejects an active service, invalid archives, or a non-empty target. Intentional replacement requires `--replace-existing` and first creates a pre-restore backup. Restore disables connections and grants until reviewed again. Re-enter credentials and verify endpoints, models, and scopes. Older generations and external backups are not deleted by a project purge.

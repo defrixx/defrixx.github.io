@@ -9,6 +9,12 @@ spec.loader.exec_module(evidence)
 
 
 class EvidenceTests(unittest.TestCase):
+    def test_inventory_includes_cleanup_tool_acceptance_conditions(self):
+        root = Path(__file__).resolve().parents[1]
+        conditions = evidence.inventory(root)
+        self.assertEqual(conditions['CLEAN-001'],
+                         'tools/sensitive-data-cleanup/references/acceptance-conditions.md')
+
     def test_partial_failure_and_absence_stay_distinct(self):
         mapping = [{'case': 'case-a', 'conditions': ['A'], 'behavior': 'one clause', 'limitations': 'others untested'}]
         result = evidence.build({'A': 'a.md', 'B': 'b.md'}, mapping, [{'case': 'case-a', 'result': 'failed'}], 'run-1')

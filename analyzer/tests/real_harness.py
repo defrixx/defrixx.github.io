@@ -44,13 +44,9 @@ class RealHarness:
         self.context_budget, self.max_output_tokens = context_budget, max_output_tokens
         self.output_mode, self.reasoning_effort = output_mode, reasoning_effort
         self.client = TestClient(create_app(root, ORIGIN), base_url=ORIGIN)
-        self.csrf = ""
 
     def __enter__(self):
         self.client.__enter__()
-        self.csrf = self.api(
-            "/session/bootstrap", {"token": (self.root / "bootstrap.token").read_text()}
-        )["csrf_token"]
         return self
 
     def __exit__(self, *exc):
@@ -62,7 +58,7 @@ class RealHarness:
             "/api/v1" + path,
             json=body,
             content=raw,
-            headers={"Origin": ORIGIN, "X-CSRF-Token": self.csrf},
+            headers={"Origin": ORIGIN},
         )
 
     def api(self, path, body=None, *, raw=None, method=None):

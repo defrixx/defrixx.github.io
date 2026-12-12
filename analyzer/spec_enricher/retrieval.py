@@ -29,7 +29,7 @@ class ContextIndex:
         *,
         allowed: set[str],
         max_bytes: int = 16000,
-        limit: int = 12,
+        limit: int | None = 12,
         priority_ids=(),
     ):
         terms = list(dict.fromkeys(re.findall(r"[^\W_]{3,}", query.lower(), re.UNICODE)))[:64]
@@ -55,7 +55,7 @@ class ContextIndex:
         size = 0
         for block in candidates:
             block_size = len(block.text.encode())
-            if len(result) >= limit or size + block_size > max_bytes:
+            if (limit is not None and len(result) >= limit) or size + block_size > max_bytes:
                 continue
             result.append(block)
             size += block_size

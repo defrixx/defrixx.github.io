@@ -2,6 +2,8 @@
 
 Template: replace prompts with evidence. Keep the summary short; omit empty optional sections. Do not turn a small code change into a full audit.
 
+For finding-based work, preserve the origin assessment and finding IDs, aliases, historical assessment and evidence, then add the observed implementation state and revision. Use the [handoff mapping](../references/handoff-contract.md); ordinary changes need no invented finding.
+
 ## Short inline example
 
 Template example using synthetic data:

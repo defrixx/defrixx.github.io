@@ -131,6 +131,9 @@ class FixtureAdapter(LLMAdapter):
                                 "question": "Are these documents private?" if unknown else None,
                             }
                         )
+            if self.mode == "partition-scope-opposition" and data.get("review_partition", {}).get("phase") == "scan" and data["review_partition"]["index"] == 2:
+                for fact in facts:
+                    fact["value"] = False
             value = {"facts": facts, "conflicts": [], "questions": []}
             if self.mode in {
                 "source-conflict",
@@ -168,6 +171,9 @@ class FixtureAdapter(LLMAdapter):
                     label = "not_addressed"
                 if self.mode == "overconfident-positive":
                     label = "satisfied_by_spec"
+                if self.mode == "partition-opposition":
+                    part = data.get("review_partition", {})
+                    label = "satisfied_by_spec" if part.get("phase") == "scan" and part.get("index") == 1 else "contradicted_by_spec"
                 judgments.append(
                     {
                         "requirement_id": "invented" if self.mode == "invented" else rid,
@@ -747,6 +753,54 @@ class PipelineTests(unittest.TestCase):
             store.close()
         self.assertEqual(FixtureAdapter.calls, ["P3", "P5"])
 
+    def test_review_covers_more_than_twelve_small_paragraphs(self):
+        self.review_request()
+        content = "\n\n".join(f"Private documents require server authorization. Paragraph {i}." for i in range(14))
+        response = self.client.post(
+            f"/api/v1/projects/{self.pid}/documents?filename=many.md",
+            content=content.encode(), headers=self.headers,
+        )
+        self.assertEqual(response.status_code, 201, response.text)
+        self.request["review_document_ids"] = [response.json()["id"]]
+        plan = self.client.post(f"/api/v1/projects/{self.pid}/runs/preflight", json=self.request, headers=self.headers)
+        self.assertEqual(plan.status_code, 200, plan.text)
+        estimate = plan.json()["review_estimate"]
+        self.assertEqual(estimate["document_blocks"], 14)
+        self.assertFalse(estimate["document_exceeds_context"])
+        self.assertGreater(estimate["p3_fresh_calls"], 0)
+        rid, _ = self.start("review-many-small-paragraphs")
+        result = self.wait(rid)
+        self.assertEqual(result["status"], "succeeded", result)
+        report = self.client.get(f"/api/v1/projects/{self.pid}/runs/{rid}/report").json()
+        self.assertFalse(report["incomplete"])
+        self.assertEqual(report["unknown_requirements"], 0)
+
+    def test_context_index_reused_for_unchanged_snapshots(self):
+        from spec_enricher.pipeline import PipelineRunner
+        from spec_enricher.effective_state import blocks
+
+        runner = PipelineRunner.__new__(PipelineRunner)
+        runner.review = True
+        runner.review_coverage_gaps = set()
+        runner._context_index = None
+        runner._context_index_key = None
+        runner.envelope = {"stage_id": "P3"}
+        runner.manifest = {"connections": {"P3": {"content": {"context_budget": 16000}}}}
+        runner.state = {"P2": {"delta_blocks": []}}
+        runner.artifact = lambda *_: None
+        record = {"id": "R1", "statement": "authorization", "applicability": {"predicates": []}}
+        first = blocks("doc", b"authorization required")[0]
+        second = blocks("doc2", b"another paragraph")[0]
+        try:
+            runner.contexts([record], {}, {first.id: first})
+            index = runner._context_index
+            runner.contexts([record], {}, {first.id: first})
+            self.assertIs(runner._context_index, index)
+            runner.contexts([record], {}, {first.id: first, second.id: second})
+            self.assertIsNot(runner._context_index, index)
+        finally:
+            runner._context_index.close()
+
     def test_review_invalid_ids_and_evidence_fail_closed(self):
         self.review_request()
         for mode in ("invented", "review-bad-evidence"):
@@ -798,9 +852,28 @@ class PipelineTests(unittest.TestCase):
         self.assertEqual(originals, {did: bytes(store.document(self.pid, did)[2]) for did in documents})
         store.close()
 
-    def test_review_omitted_context_cannot_be_positive_pass(self):
+    def test_review_partitioned_document_scans_and_merges_all_parts(self):
         self.review_request()
-        content = "\n\n".join(f"## Component {i}\nPrivate document permissions are checked. " + "document detail " * 70 for i in range(40))
+        content = "\n\n".join(f"## Component {i}\nPrivate document permissions are checked. " + "document detail " * 70 for i in range(60))
+        doc = self.client.post(f"/api/v1/projects/{self.pid}/documents?filename=large-review.md",
+                               content=content.encode(), headers=self.headers)
+        self.assertEqual(doc.status_code, 201, doc.text)
+        self.request["review_document_ids"] = [doc.json()["id"]]
+        FixtureAdapter.mode = "overconfident-positive"
+        plan = self.client.post(f"/api/v1/projects/{self.pid}/runs/preflight", json=self.request, headers=self.headers).json()
+        self.assertGreater(plan["review_estimate"]["partition_counts"]["P3"], 1)
+        rid, _ = self.start("review-partitioned-context")
+        value = self.wait(rid)
+        self.assertEqual(value["status"], "succeeded", value)
+        report = self.client.get(f"/api/v1/projects/{self.pid}/runs/{rid}/report").json()
+        self.assertFalse(report["incomplete"])
+        self.assertEqual({item["stage"] for item in report["partition_coverage"]}, {"P3", "P5"})
+        self.assertTrue(all(item["covered_blocks"] == 60 and item["chunks"] > 1 and item["merge"] == "completed"
+                            for item in report["partition_coverage"]))
+
+    def test_review_unmergeable_partition_evidence_remains_unknown(self):
+        self.review_request()
+        content = "\n\n".join(f"## Component {i}\nPrivate document permissions are checked. " + "document detail " * 70 for i in range(160))
         doc = self.client.post(f"/api/v1/projects/{self.pid}/documents?filename=large-review.md",
                                content=content.encode(), headers=self.headers)
         self.assertEqual(doc.status_code, 201, doc.text)
@@ -814,6 +887,79 @@ class PipelineTests(unittest.TestCase):
         report = self.client.get(prefix + "/" + ref["id"]).json()
         self.assertEqual(report["matrix"][0]["document"]["assessment"], "unknown")
         self.assertEqual(report["matrix"][0]["document"]["reason"], "review_context_coverage_incomplete")
+
+    def test_review_partition_opposing_assessments_remain_unknown(self):
+        self.review_request()
+        content = "\n\n".join(f"## Component {i}\nPrivate document permissions are checked. " + "document detail " * 70 for i in range(40))
+        doc = self.client.post(f"/api/v1/projects/{self.pid}/documents?filename=opposing.md",
+                               content=content.encode(), headers=self.headers)
+        self.request["review_document_ids"] = [doc.json()["id"]]
+        FixtureAdapter.mode = "partition-opposition"
+        rid, _ = self.start("review-opposing-partitions")
+        value = self.wait(rid)
+        self.assertEqual(value["status"], "partial", value)
+        report = self.client.get(f"/api/v1/projects/{self.pid}/runs/{rid}/report").json()
+        self.assertEqual(report["matrix"][0]["assessment"]["assessment"], "unknown")
+        self.assertTrue(any(item["stage"] == "P5" and item["disputed"] for item in report["partition_coverage"]))
+        self.assertGreaterEqual(len({item["block_id"] for item in report["findings"][0]["evidence_refs"]}), 2)
+
+    def test_review_partitioned_calls_resume_after_each_approval(self):
+        self.review_request()
+        content = "\n\n".join(f"## Component {i}\nPrivate access is checked. " + "document detail " * 70 for i in range(25))
+        doc = self.client.post(f"/api/v1/projects/{self.pid}/documents?filename=steps.md",
+                               content=content.encode(), headers=self.headers)
+        self.request["review_document_ids"] = [doc.json()["id"]]
+        self.request["step_mode"] = True
+        FixtureAdapter.mode = "overconfident-positive"
+        rid, _ = self.start("partitioned-step-mode")
+        value = self.wait(rid)
+        for _ in range(40):
+            if value["status"] != "waiting_approval":
+                break
+            value = self.advance_step(rid, value)
+        self.assertEqual(value["status"], "succeeded", value)
+        report = self.client.get(f"/api/v1/projects/{self.pid}/runs/{rid}/report").json()
+        self.assertTrue(report["partition_coverage"])
+        self.assertTrue(all(item["covered_blocks"] == 25 for item in report["partition_coverage"]))
+
+    def test_review_partitioned_native_wire(self):
+        self.use_prompt_json()
+        self.review_request()
+        self.request["step_mode"] = False
+        content = "\n\n".join(f"## Component {i}\nPrivate access is checked. " + "document detail " * 70 for i in range(25))
+        doc = self.client.post(f"/api/v1/projects/{self.pid}/documents?filename=native-parts.md",
+                               content=content.encode(), headers=self.headers)
+        self.request["review_document_ids"] = [doc.json()["id"]]
+        store = Store(self.root / "app.sqlite3")
+        registry = Registry(store)
+        old = registry.get(self.pid, "connection", self.request["connection"]["id"], 2)
+        profile = old["content"] | {"adapter": "lm_studio_native", "reasoning_effort": "none"}
+        new = registry.save(self.pid, "connection", profile, object_id=old["id"], expected_revision=2)
+        registry.report(self.pid, new["id"], 3, {"status": "degraded", "inference": "passed", "schema": "passed"})
+        registry.grant(self.pid, new["id"], 3, new["sha256"], profile["data_scopes"])
+        store.close()
+        self.request["connection"] = {"id": new["id"], "revision": 3}
+        FixtureAdapter.mode = "overconfident-positive"
+        rid, _ = self.start("partitioned-native")
+        value = self.wait(rid)
+        self.assertEqual(value["status"], "succeeded", value)
+        report = self.client.get(f"/api/v1/projects/{self.pid}/runs/{rid}/report").json()
+        self.assertEqual({item["stage"] for item in report["partition_coverage"]}, {"P3", "P5"})
+
+    def test_review_partition_opposing_scope_facts_remain_unknown(self):
+        self.review_request()
+        content = "\n\n".join(f"## Component {i}\nPrivate access is checked. " + "document detail " * 70 for i in range(25))
+        doc = self.client.post(f"/api/v1/projects/{self.pid}/documents?filename=scope.md",
+                               content=content.encode(), headers=self.headers)
+        self.request["review_document_ids"] = [doc.json()["id"]]
+        FixtureAdapter.mode = "partition-scope-opposition"
+        rid, _ = self.start("partitioned-opposing-scope")
+        value = self.wait(rid)
+        self.assertEqual(value["status"], "partial", value)
+        report = self.client.get(f"/api/v1/projects/{self.pid}/runs/{rid}/report").json()
+        self.assertEqual(report["matrix"][0]["assessment"]["assessment"], "unknown")
+        self.assertTrue(any(item["stage"] == "P3" and item["disputed"] for item in report["partition_coverage"]))
+        self.assertGreaterEqual(len({item["block_id"] for item in report["findings"][0]["evidence_refs"]}), 2)
 
     def test_review_empty_snapshot_rejected_before_run(self):
         self.review_request()
@@ -1816,11 +1962,7 @@ class PipelineTests(unittest.TestCase):
         self.app = create_app(self.root, ORIGIN, adapter_factory=FixtureAdapter)
         self.client = TestClient(self.app, base_url=ORIGIN)
         self.client.__enter__()
-        token = (self.root / "bootstrap.token").read_text()
-        login = self.client.post(
-            "/api/v1/session/bootstrap", json={"token": token}, headers={"Origin": ORIGIN}
-        ).json()
-        self.headers = {"Origin": ORIGIN, "X-CSRF-Token": login["csrf_token"]}
+        self.headers = {"Origin": ORIGIN}
         self.pid = self.client.post(
             "/api/v1/projects", json={"name": "Synthetic acceptance"}, headers=self.headers
         ).json()["id"]

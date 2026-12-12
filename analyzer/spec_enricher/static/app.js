@@ -25,7 +25,6 @@ function $(selector) {
     );
   return /** @type {UIElements[K]} */ (value);
 }
-let csrf = "";
 const readNavigation = (key, fallback) => {
   try { return sessionStorage.getItem(key) || fallback; } catch { return fallback; }
 };
@@ -101,7 +100,7 @@ function setStatus(text) {
 async function api(path, options = {}) {
   const response = await fetch(`/api/v1${path}`, {
     ...options,
-    headers: { "X-UI-Language": getLanguage(), "X-CSRF-Token": csrf, ...(options.headers || {}) },
+    headers: { "X-UI-Language": getLanguage(), ...(options.headers || {}) },
   });
   const scoped =
     path.match(/^\/projects\/([^/?]+)/) || path.match(/^\/requirement-drafts\/project\/([^/?]+)/);
@@ -113,10 +112,6 @@ async function api(path, options = {}) {
       );
   };
   checkScope();
-  if (response.status === 401) {
-    $("#login").showModal();
-    throw new Error(t("Local sign-in is required.", "Требуется локальный вход."));
-  }
   if (!response.ok) {
     const body = await response.json();
     checkScope();
@@ -243,6 +238,12 @@ async function render() {
   closeRunEvents();
   const generation = ++renderGeneration;
   const pid = projectId;
+  const current = projects.find((project) => project.id === pid);
+  if (!current && !settingsViews.has(view)) view = "overview";
+  for (const button of document.querySelectorAll("nav button[data-primary]")) {
+    button.disabled = !current && button.dataset.primary !== "preferences";
+    button.title = button.disabled ? t("Select or create a product first", "Сначала выберите или создайте продукт") : "";
+  }
   const content = $("#content");
   try {
     sessionStorage.setItem("sdd-project", projectId);
@@ -256,10 +257,9 @@ async function render() {
   }
   lastRenderContext = navigationContext;
   document.querySelectorAll("button").forEach((button) => {
-    if ((button.dataset.primary && button.dataset.primary === primaryView(view)) || (!button.dataset.primary && button.dataset.view === view)) button.setAttribute("aria-current", "page");
+    if (!button.disabled && ((button.dataset.primary && button.dataset.primary === primaryView(view)) || (!button.dataset.primary && button.dataset.view === view))) button.setAttribute("aria-current", "page");
     else button.removeAttribute("aria-current");
   });
-  const current = projects.find((project) => project.id === pid);
   if (settingsViews.has(view)) {
     setStatus(t("Loading…", "Загрузка…"));
     const isCurrent = () => generation === renderGeneration && pid === projectId;
@@ -273,8 +273,8 @@ async function render() {
       element(
         "p",
         t(
-          "Each product has separate documents, requirements, and history.",
-          "Документы, требования и история каждого продукта хранятся отдельно.",
+          "Create or select a product to open its documents, requirements, and analysis. Settings are available without a product.",
+          "Создайте или выберите продукт, чтобы открыть его документы, требования и анализ. Настройки доступны без продукта.",
         ),
       ),
       action(t("Create product", "Создать продукт"), () => $("#project-dialog").showModal()),
@@ -865,34 +865,14 @@ $("#project-form").addEventListener("submit", async (event) => {
     $("#project-error").textContent = errorMessage(error);
   }
 });
-$("#login-form").addEventListener("submit", async (event) => {
-  event.preventDefault();
-  try {
-    const response = await post("/session/bootstrap", { token: $("#login-token").value });
-    csrf = response.csrf_token;
-    $("#login-token").value = "";
-    $("#login").close();
-    await refreshProjects();
-    $("#new-project").disabled = false;
-    $("#project").disabled = false;
-    await render();
-  } catch (error) {
-    $("#login-error").textContent = errorMessage(error);
-  }
-});
 (async () => {
-  const fragment = new URLSearchParams(location.hash.slice(1));
-  const token = fragment.get("bootstrap");
-  history.replaceState(null, "", location.pathname);
   try {
-    if (token) csrf = (await post("/session/bootstrap", { token })).csrf_token;
-    else csrf = (await api("/session")).csrf_token;
     await refreshProjects();
     await render();
     $("#new-project").disabled = false;
     $("#project").disabled = false;
-  } catch {
-    if (!$("#login").open) $("#login").showModal();
+  } catch (error) {
+    showError(error);
   }
 })();
 
@@ -901,7 +881,6 @@ export {
   filePicker,
   disclosure,
   $,
-  csrf,
   projectId,
   projects,
   view,

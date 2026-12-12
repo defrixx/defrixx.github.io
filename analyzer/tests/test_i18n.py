@@ -29,16 +29,16 @@ class LocalizationTests(unittest.TestCase):
     def test_api_errors_are_request_local_and_default_to_english(self):
         with tempfile.TemporaryDirectory() as directory:
             with TestClient(create_app(Path(directory), ORIGIN), base_url=ORIGIN) as client:
-                english = client.get("/api/v1/projects")
-                russian = client.get("/api/v1/projects", headers={"X-UI-Language": "ru"})
-                fallback = client.get("/api/v1/projects", headers={"X-UI-Language": "xx"})
-                next_request = client.get("/api/v1/projects")
-                self.assertEqual(english.status_code, 401)
+                english = client.post("/api/v1/projects", json={"name": "A"})
+                russian = client.post("/api/v1/projects", json={"name": "A"}, headers={"X-UI-Language": "ru"})
+                fallback = client.post("/api/v1/projects", json={"name": "A"}, headers={"X-UI-Language": "xx"})
+                next_request = client.post("/api/v1/projects", json={"name": "A"})
+                self.assertEqual(english.status_code, 403)
                 self.assertEqual(english.headers["Content-Language"], "en")
                 self.assertEqual(russian.headers["Content-Language"], "ru")
-                self.assertEqual(english.json()["message"], "Open the one-time local sign-in link.")
+                self.assertEqual(english.json()["message"], "A local Origin is required to change data.")
                 self.assertEqual(
-                    russian.json()["message"], "Откройте одноразовую ссылку локального входа."
+                    russian.json()["message"], "Для изменения данных нужен локальный Origin."
                 )
                 self.assertEqual(fallback.json()["message"], english.json()["message"])
                 self.assertEqual(next_request.json()["message"], english.json()["message"])
@@ -47,13 +47,8 @@ class LocalizationTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with TestClient(create_app(root, ORIGIN), base_url=ORIGIN) as client:
-                token = (root / "bootstrap.token").read_text()
-                session = client.post(
-                    "/api/v1/session/bootstrap", json={"token": token}, headers={"Origin": ORIGIN}
-                ).json()
                 headers = {
                     "Origin": ORIGIN,
-                    "X-CSRF-Token": session["csrf_token"],
                     "X-UI-Language": "en",
                 }
                 name = "Проект не найден."

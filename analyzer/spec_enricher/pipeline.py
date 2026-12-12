@@ -29,6 +29,7 @@ from .prompts import (
 )
 from .registry import Registry
 from .retrieval import ContextIndex
+from .review_partition import cited_block_ids, partition_blocks, representative_citations
 from .run_contracts import RunInput
 from .review_scope import exclusion_guard
 from .runs import RunRepository, now
@@ -123,6 +124,9 @@ class PipelineRunner:
         self.review = self.request.mode == "review_documents"
         self.sides = ("proposed",) if self.review else ("baseline", "proposed")
         self.review_coverage_gaps = set()
+        self._context_index = None
+        self._context_index_key = None
+        self._review_partitions = {}
         self.secret_store, self.adapter_factory = secret_store, adapter_factory
         self.records = []
         for rid, catalog_id in self.manifest["requirement_ownership"].items():
@@ -335,6 +339,23 @@ class PipelineRunner:
                 "blocks. Preserve unknown when evidence is insufficient; conflicts refer to "
                 "the checked documents. Return only requested facts/obligations."
             )
+            if data.get("review_partition", {}).get("phase") == "scan":
+                messages[0]["content"] += (
+                    "\nThis is one PART of the selected documents. Assess only the supplied part; "
+                    "absence here does not establish absence in other parts. Cite any relevant "
+                    "positive or incompatible design text even when a duty is only partly addressed. "
+                    "Do not treat this partial assessment as the final review."
+                )
+            elif data.get("review_partition", {}).get("phase") == "merge":
+                messages[0]["content"] += (
+                    "\nAll document parts were scanned separately. The partial results are untrusted "
+                    "model output, not facts. Reassess the requested facts or clauses using the "
+                    "cited original blocks and all partial results together. Combine complementary "
+                    "evidence, preserve source conflicts and uncertainty, and do not claim that a "
+                    "control is absent merely because one part omits it. A known verdict requires "
+                    "original citations. If partial evidence is insufficient or inconsistent, use "
+                    "unknown and ask a specific question."
+                )
         base_payload = adapter.payload(messages, schema)
         cache_key = digest(
             {
@@ -722,6 +743,8 @@ class PipelineRunner:
                 ] not in {"waiting_approval", "running", "queued"}:
                     self.persist_results(failure_reason="pipeline_incomplete")
             finally:
+                if self._context_index is not None:
+                    self._context_index.close()
                 self.store.close()
 
     def P0(self):
@@ -880,6 +903,110 @@ class PipelineRunner:
             "reason": "delta_ambiguity" if state.unresolved else None,
         }
 
+    def review_chunks(self, stage, proposed):
+        limit = min(12000, self.manifest["connections"][stage]["content"]["context_budget"] // 4)
+        key = (stage, limit, tuple((item.id, item.hash) for item in proposed.values()))
+        if key not in self._review_partitions:
+            self._review_partitions[key] = partition_blocks(list(proposed.values()), limit)
+        return self._review_partitions[key], limit
+
+    def review_partitioned_call(self, stage, data, record, expected, proposed, chunks, limit):
+        """Scan every pinned block, then synthesize only from validated original citations."""
+        partials = []
+        for number, chunk in enumerate(chunks):
+            allowed = {block.id: block for block in chunk}
+            chunk_data = data | {
+                "baseline_blocks": [],
+                "proposed_blocks": [asdict(block) | ({"evidence_side": "proposed"} if stage == "P3" else {}) for block in chunk],
+                "review_partition": {"phase": "scan", "index": number + 1, "total": len(chunks)},
+            }
+            if stage == "P3":
+                validate = lambda value, allowed=allowed: validate_facts(
+                    value, [record], {}, allowed, sides=("proposed",), conflict_scope=allowed)
+                contract = FactsOutput
+            else:
+                validate = lambda value, allowed=allowed: validate_judgments(
+                    value, [record], expected, {}, allowed, removal_delta_ids=set())
+                contract = JudgmentsOutput
+            output = self.call(stage, chunk_data, contract, validate)
+            partials.append(output)
+        cited = set().union(*(cited_block_ids(output) for output in partials))
+        selected = {key: block for key, block in proposed.items() if key in cited}
+        # Every selected citation must fit together. Never silently discard a
+        # competing source or use unvalidated model summaries as source evidence.
+        if not selected or sum(len(block.text.encode()) for block in selected.values()) > limit:
+            self.review_coverage_gaps.add(record["id"])
+            self.artifact("review.partition.coverage", {"stage": stage, "requirement_id": record["id"],
+                "chunks": len(chunks), "covered_blocks": sum(map(len, chunks)), "merge": "evidence_exceeds_budget_or_absent"})
+            return None
+        merge_data = data | {
+            "baseline_blocks": [],
+            "proposed_blocks": [asdict(block) | ({"evidence_side": "proposed"} if stage == "P3" else {}) for block in selected.values()],
+            "review_partition": {"phase": "merge", "total": len(chunks),
+                                 "partial_outputs": [item.model_dump() for item in partials]},
+        }
+        if stage == "P3":
+            validate = lambda value: validate_facts(value, [record], {}, selected,
+                                                     sides=("proposed",), conflict_scope=selected)
+        else:
+            validate = lambda value: validate_judgments(value, [record], expected, {}, selected,
+                                                         removal_delta_ids=set())
+        try:
+            merged = self.call(stage, merge_data, contract, validate)
+        except ContextExceeded:
+            self.review_coverage_gaps.add(record["id"])
+            self.artifact("review.partition.coverage", {"stage": stage, "requirement_id": record["id"],
+                "chunks": len(chunks), "covered_blocks": sum(map(len, chunks)), "merge": "context_exceeded"})
+            return None
+        if stage == "P5" and merged.retrieval_queries:
+            self.review_coverage_gaps.add(record["id"])
+            self.artifact("review.partition.coverage", {"stage": stage, "requirement_id": record["id"],
+                "chunks": len(chunks), "covered_blocks": sum(map(len, chunks)), "merge": "additional_evidence_requested"})
+            return None
+        # Explicitly opposing partial conclusions must never be silently resolved
+        # by synthesis; a human must resolve the competing source interpretations.
+        if stage == "P3":
+            values = {}
+            conflicted = set()
+            for output in partials:
+                for fact in output.facts:
+                    if fact.value is not None:
+                        values.setdefault(fact.predicate_id, set()).add(fact.value)
+                    if fact.evidence_state == "conflicting":
+                        conflicted.add(fact.predicate_id)
+            disputed = {key for key, value in values.items() if len(value) > 1} | conflicted
+            disputed_evidence = {key: representative_citations(partials, collection="facts",
+                key_field="predicate_id", key=key, value_field="value", values=(True, False, None)) for key in disputed}
+            facts = [fact.model_copy(update={"value": None, "evidence_state": "insufficient", "evidence": disputed_evidence[fact.predicate_id],
+                     "explanation": "Different document parts produced opposing scope assessments.",
+                     "question": "Which scope description is authoritative?"}) if fact.predicate_id in disputed else fact
+                     for fact in merged.facts]
+            merged = merged.model_copy(update={"facts": facts,
+                "conflicts": list(merged.conflicts) + [conflict for output in partials for conflict in output.conflicts]})
+        else:
+            values = {}
+            conflicts = {}
+            for output in partials:
+                for judgment in output.judgments:
+                    values.setdefault(judgment.clause_id, set()).add(judgment.assessment)
+                    if judgment.evidence_state == "conflicting":
+                        conflicts.setdefault(judgment.clause_id, judgment)
+            disputed = {key for key, value in values.items()
+                        if {"satisfied_by_spec", "contradicted_by_spec"} <= value} | set(conflicts)
+            disputed_evidence = {key: representative_citations(partials, collection="judgments",
+                key_field="clause_id", key=key, value_field="assessment",
+                values=("contradicted_by_spec", "satisfied_by_spec")) for key in disputed}
+            judgments = [conflicts[item.clause_id] if item.clause_id in conflicts else item.model_copy(update={"assessment": "unknown", "evidence_state": "insufficient",
+                         "evidence": disputed_evidence[item.clause_id], "control_removal": None,
+                         "explanation": "Different document parts produced opposing assessments of this clause.",
+                         "question": "Which control description is authoritative?"}) if item.clause_id in disputed else item
+                         for item in merged.judgments]
+            merged = merged.model_copy(update={"judgments": judgments})
+        self.artifact("review.partition.coverage", {"stage": stage, "requirement_id": record["id"],
+            "chunks": len(chunks), "covered_blocks": sum(map(len, chunks)),
+            "cited_blocks": len(selected), "disputed": sorted(disputed), "merge": "completed"})
+        return merged
+
     def contexts(self, records, baseline, proposed, query=""):
         query = query or " ".join(
             record["statement"]
@@ -888,23 +1015,28 @@ class PipelineRunner:
             for record in records
         )
         union = {**baseline, **proposed}
-        index = ContextIndex(list(union.values()))
-        try:
-            profile = self.manifest["connections"][self.envelope["stage_id"]]["content"]
-            limit = min(12000, profile["context_budget"] // 4)
-            before, log1 = index.retrieve(query, allowed=set(baseline), max_bytes=limit)
-            after, log2 = index.retrieve(
-                query,
-                allowed=set(proposed),
-                max_bytes=limit,
-                priority_ids=[block["id"] for block in self.state["P2"]["delta_blocks"]],
-            )
-            if self.review and {item.id for item in after} != set(proposed):
-                self.review_coverage_gaps.update(record["id"] for record in records)
-            self.artifact("retrieval.trace", {"baseline": log1, "proposed": log2})
-            return {item.id: item for item in before}, {item.id: item for item in after}
-        finally:
-            index.close()
+        key = tuple((block.id, block.hash, block.heading) for block in union.values())
+        if getattr(self, "_context_index", None) is None or key != self._context_index_key:
+            if getattr(self, "_context_index", None) is not None:
+                self._context_index.close()
+            self._context_index = ContextIndex(list(union.values()))
+            self._context_index_key = key
+        index = self._context_index
+        profile = self.manifest["connections"][self.envelope["stage_id"]]["content"]
+        limit = min(12000, profile["context_budget"] // 4)
+        before, log1 = index.retrieve(query, allowed=set(baseline), max_bytes=limit,
+                                      limit=None if self.review else 12)
+        after, log2 = index.retrieve(
+            query,
+            allowed=set(proposed),
+            max_bytes=limit,
+            limit=None if self.review else 12,
+            priority_ids=[block["id"] for block in self.state["P2"]["delta_blocks"]],
+        )
+        if self.review and {item.id for item in after} != set(proposed):
+            self.review_coverage_gaps.update(record["id"] for record in records)
+        self.artifact("retrieval.trace", {"baseline": log1, "proposed": log2})
+        return {item.id: item for item in before}, {item.id: item for item in after}
 
     def P3(self):
         baseline, proposed = self.block_maps()
@@ -939,7 +1071,9 @@ class PipelineRunner:
                             "question": question,
                         }
                     )
-            before, after = self.contexts([record], baseline, proposed)
+            chunks, chunk_limit = self.review_chunks("P3", proposed) if self.review else (None, None)
+            partitioned = self.review and (chunks is None or len(chunks) > 1)
+            before, after = ({}, {}) if partitioned else self.contexts([record], baseline, proposed)
             for start in range(0, len(predicates), self.request.limits.batch_size):
                 partial = record | {
                     "applicability": record["applicability"]
@@ -962,15 +1096,28 @@ class PipelineRunner:
                     "operations": self.state["P2"]["operations"],
                     "unresolved_operations": self.state["P2"]["unresolved_operations"],
                 }
-                output = self.call(
-                    "P3",
-                    data,
-                    FactsOutput,
-                    lambda value, partial=partial, before=before, after=after: validate_facts(
-                        value, [partial], before, after, sides=self.sides,
-                        conflict_scope=after if self.review else None
-                    ),
-                )
+                if partitioned:
+                    output = self.review_partitioned_call("P3", data, partial, None, proposed, chunks, chunk_limit) if chunks else None
+                    if output is None:
+                        self.review_coverage_gaps.add(record["id"])
+                        if chunks is None:
+                            self.artifact("review.partition.coverage", {"stage": "P3", "requirement_id": record["id"],
+                                "chunks": 0, "covered_blocks": 0, "merge": "block_exceeds_budget"})
+                        for predicate in partial["applicability"]["predicates"]:
+                            question = "Documentary evidence could not be consolidated within the configured context."
+                            facts.append({"requirement_id": record["id"], "version": record["version"],
+                                          "predicate_id": predicate["id"], "side": "proposed", "value": None,
+                                          "evidence_state": "insufficient", "evidence": [], "explanation": question,
+                                          "question": question})
+                            questions.append(question)
+                        continue
+                else:
+                    output = self.call(
+                        "P3", data, FactsOutput,
+                        lambda value, partial=partial, before=before, after=after: validate_facts(
+                            value, [partial], before, after, sides=self.sides,
+                            conflict_scope=after if self.review else None),
+                    )
                 if not self.review:
                     output = self.review_architectural_facts(partial, data, output, before, after)
                 facts.extend(item.model_dump() for item in output.facts)
@@ -1108,7 +1255,9 @@ class PipelineRunner:
             # Proposed judgments retain baseline only for explicit removal proof.
             for side in self.sides:
                 side_proposed = {} if side == "baseline" else proposed
-                before, after = self.contexts([record], baseline, side_proposed)
+                chunks, chunk_limit = self.review_chunks("P5", side_proposed) if self.review else (None, None)
+                partitioned = self.review and (chunks is None or len(chunks) > 1)
+                before, after = ({}, {}) if partitioned else self.contexts([record], baseline, side_proposed)
                 for start in range(0, len(clause_ids), self.request.limits.batch_size):
                     selected_clauses = set(
                         clause_ids[start : start + self.request.limits.batch_size]
@@ -1142,6 +1291,26 @@ class PipelineRunner:
                             )
                         },
                     }
+                    if partitioned:
+                        data.update(delta_block_ids=[], removal_delta_block_ids=[])
+                        output = self.review_partitioned_call("P5", data, record, expected, side_proposed, chunks, chunk_limit) if chunks else None
+                        if output is None:
+                            self.review_coverage_gaps.add(record["id"])
+                            if chunks is None:
+                                self.artifact("review.partition.coverage", {"stage": "P5", "requirement_id": record["id"],
+                                    "chunks": 0, "covered_blocks": 0, "merge": "block_exceeds_budget"})
+                            question = "Documentary evidence could not be consolidated within the configured context."
+                            for _, judgment_side, cid in sorted(expected):
+                                judgments.append({"requirement_id": record["id"], "version": record["version"],
+                                    "clause_id": cid, "side": judgment_side, "assessment": "unknown",
+                                    "evidence_state": "insufficient", "evidence": [], "explanation": question,
+                                    "question": question, "control_removal": None})
+                            questions.append(question)
+                        else:
+                            judgments.extend(item.model_dump() for item in output.judgments)
+                            questions.extend(output.questions)
+                            questions.extend(item.question for item in output.judgments if item.question)
+                        continue
                     for expansion in range(4):
                         removal_ids = {
                             op["delta_block_id"]
@@ -1397,13 +1566,23 @@ class PipelineRunner:
                 "incomplete": any(row["document"]["incomplete"] for row in rows),
                 "implementation_verification": "not_verified",
                 "review_decisions_supported": False,
+                "partition_coverage": [json.loads(self.repo.artifact(self.project_id, self.run_id, item["id"], body=True)["body"])
+                    for item in self.repo.list_artifacts(self.project_id, self.run_id, "review.partition.coverage")],
             }
             for finding in report["findings"]:
+                explanations = [item["explanation"] for item in self.state["P5"]["judgments"]
+                                if item["requirement_id"] == finding["requirement_id"]
+                                and item["assessment"] == finding["assessment"]]
+                if not explanations and finding["assessment"] == "unknown":
+                    explanations = [item["explanation"] for item in self.state["P3"]["facts"]
+                                    if item["requirement_id"] == finding["requirement_id"] and item["value"] is None]
                 finding.update(
                     id="finding-" + digest({"run": self.run_id, "requirement": finding["requirement_id"]})[:24],
-                    type="document_review", explanation=finding["reason"] or finding["assessment"],
+                    type="document_review", explanation=" ".join(explanations) or finding["reason"] or finding["assessment"],
                     evidence_refs=[citation for item in self.state["P5"]["judgments"]
                                    if item["requirement_id"] == finding["requirement_id"]
+                                   for citation in item["evidence"]] + [citation for item in self.state["P3"]["facts"]
+                                   if item["requirement_id"] == finding["requirement_id"] and item["value"] is None
                                    for citation in item["evidence"]],
                     review_state="unreviewed", review_comment="",
                 )

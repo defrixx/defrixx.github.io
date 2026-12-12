@@ -11,7 +11,7 @@ from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import FileResponse, JSONResponse, Response
+from fastapi.responses import FileResponse, Response
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from starlette.concurrency import run_in_threadpool
 from starlette.staticfiles import StaticFiles
@@ -34,7 +34,7 @@ from .registry import RevisionConflict
 from .run_api import install as install_runs
 from .schema_worker import SchemaValidationUnavailable
 from .secrets import SecretReferenceError, SecretStore
-from .security import LocalSecurity, Sessions, create_bootstrap, error
+from .security import LocalSecurity, error
 from .settings_api import install as install_settings
 from .snapshots import sha256
 from .source_api import install as install_sources
@@ -49,10 +49,6 @@ class DTO(BaseModel):
 class ProjectInput(DTO):
     name: str = Field(min_length=1, max_length=200)
     description: str = Field(default="", max_length=10000)
-
-
-class BootstrapInput(DTO):
-    token: str = Field(min_length=32, max_length=128)
 
 
 class Confirmation(DTO):
@@ -72,8 +68,8 @@ def rows(values, keys):
 
 def create_app(data_dir: Path | None = None, origin: str | None = None, *, adapter_factory=None):
     data_dir = data_dir or Path(os.environ.get("APP_DATA_DIR", ".local-data"))
-    # A second server must not rotate bootstrap tokens or mark a live worker
-    # interrupted. Backup remains compatible with the shared service lease;
+    # A second server must not mark a live worker interrupted.
+    # Backup remains compatible with the shared service lease;
     # restore requires its exclusive counterpart.
     with ExitStack() as leases:
         leases.enter_context(Lease(data_dir, ".server.lock", exclusive=True))
@@ -84,7 +80,7 @@ def create_app(data_dir: Path | None = None, origin: str | None = None, *, adapt
 
 
 def _create_app(data_dir: Path | None = None, origin: str | None = None, *, adapter_factory=None):
-    external_egress_denied()  # Reject malformed operator policy before DB/token changes.
+    external_egress_denied()  # Reject malformed operator policy before database changes.
     data_dir = data_dir or Path(os.environ.get("APP_DATA_DIR", ".local-data"))
     data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
     installation_root = data_dir
@@ -96,8 +92,6 @@ def _create_app(data_dir: Path | None = None, origin: str | None = None, *, adap
         initialize_configuration(store, Path(os.environ.get("APP_CONFIG_DIR", "config")))
     finally:
         store.close()
-    create_bootstrap(data_dir)
-    sessions = Sessions(data_dir)
     app = FastAPI(
         title=translate("Обогащение спецификаций"), version="1.0.0", docs_url=None, redoc_url=None
     )
@@ -112,10 +106,9 @@ def _create_app(data_dir: Path | None = None, origin: str | None = None, *, adap
     app.router.lifespan_context = lifecycle
     app.state.installation_root = installation_root
     app.state.data_dir = data_dir
-    app.state.sessions = sessions
     app.state.secrets = SecretStore()
     app.add_middleware(
-        LocalSecurity, origin=origin, sessions=sessions, secret_store=app.state.secrets
+        LocalSecurity, origin=origin, secret_store=app.state.secrets
     )
 
     def db():
@@ -232,32 +225,6 @@ def _create_app(data_dir: Path | None = None, origin: str | None = None, *, adap
     @app.get("/health")
     def health():
         return {"status": "ok", "app_version": "1.0.0"}
-
-    @app.post("/api/v1/session/bootstrap")
-    def bootstrap(body: BootstrapInput):
-        session = sessions.bootstrap(body.token)
-        if session is None:
-            return error(
-                401,
-                "invalid_bootstrap",
-                translate("Одноразовая ссылка недействительна или устарела."),
-            )
-        response = JSONResponse({"csrf_token": session[1]})
-        response.set_cookie(
-            "session",
-            session[0],
-            httponly=True,
-            samesite="strict",
-            secure=origin.startswith("https:"),
-            max_age=12 * 60 * 60,
-            path="/",
-        )
-        return response
-
-    @app.get("/api/v1/session")
-    def current_session(request: Request):
-        session = sessions.get(request.cookies.get("session", ""))
-        return {"csrf_token": session[0], "origin": origin}
 
     @app.get("/api/v1/projects")
     def projects(store: Store = Depends(db)):

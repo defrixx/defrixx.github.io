@@ -13,6 +13,38 @@ SPEC.loader.exec_module(pilot)
 
 
 class ModelPilotTests(unittest.TestCase):
+    def test_bare_model_tool_marker_is_protocol_error_not_completed_report(self):
+        def responder(*args, **kwargs):
+            return {'choices': [{'finish_reason': 'stop', 'message': {'content': '<tool_call|>'}}]}
+        result = pilot.run_case('security-review', False, 'synthetic', 1, 100, 1, responder)
+        self.assertEqual(result['status'], 'request_or_protocol_error')
+        self.assertEqual(result['events'][-1]['error_type'], 'UnparsedToolCallMarker')
+
+    def test_expanded_case_keeps_rubric_private_and_paired_inputs_identical(self):
+        case = {'id': 'synthetic-case', 'skill': 'security-review',
+                'task': 'Review input.', 'files': {'target/app.py': 'unsafe()'},
+                'expected': ['EVALUATOR_ONLY_SENTINEL']}
+        requests = []
+        def responder(path, payload, timeout):
+            requests.append(payload)
+            return {'choices': [{'finish_reason': 'stop', 'message': {'content': 'review'}}]}
+        results = [pilot.run_case('security-review', enabled, 'synthetic', 1, 200, 1,
+                                 responder, case=case) for enabled in (False, True)]
+        self.assertEqual(results[0]['target_fingerprints'], results[1]['target_fingerprints'])
+        self.assertEqual(results[0]['task'], results[1]['task'])
+        self.assertTrue(all(r['case_id'] == 'synthetic-case' for r in results))
+        self.assertNotIn('EVALUATOR_ONLY_SENTINEL', json.dumps(requests))
+        with self.assertRaises(ValueError):
+            pilot.run_case('security-review', True, 'synthetic', 1, 200, 1, responder,
+                           executable=True, case=case)
+
+    def test_expanded_corpus_has_distinct_ids_and_evaluator_expectations(self):
+        corpus = json.loads((pilot.ROOT / 'evals/fixtures/security-behavior-cases.json').read_text())
+        cases = corpus['cases']
+        self.assertEqual(len({c['id'] for c in cases}), len(cases))
+        self.assertGreaterEqual(len(cases), 9)
+        self.assertTrue(all(c['skill'] in pilot.SKILLS and c['files'] and c['task'] and c['expected'] for c in cases))
+
     def test_entire_tool_batch_is_validated_before_candidate_write(self):
         def call(call_id, name, args):
             return {"id": call_id, "type": "function", "function": {

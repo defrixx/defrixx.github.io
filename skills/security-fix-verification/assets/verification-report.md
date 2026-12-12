@@ -2,6 +2,8 @@
 
 Template: replace prompts with actual evidence; omit empty optional sections. Do not copy instructional examples into the final result.
 
+For a subsequent stage, use the [handoff contract](../references/handoff-contract.md): retain original identities, assessment and evidence, and append the checked revision, case outcomes, implementation state and verification verdict.
+
 ## Result and next actions
 
 | Finding / origin | Verdict | Candidate or applied | Target revision / snapshot | Confidence | Next action |
@@ -21,7 +23,7 @@ Carry stable finding IDs through the workflow and record the observed change, ve
 
 ## Scope and provenance
 
-[Task, date, selected findings, original and patched revisions, dirty state/included changes, source report references, skill fingerprint, tools/versions, permitted operations, assumptions, exclusions. State self-verification when applicable.]
+[Task, date, selected findings, original and patched revisions, dirty state/included changes, source report references, observed skill fingerprint, tools/versions, permitted operations, assumptions, exclusions. A skill name is not a fingerprint; use unknown when it has not been computed. State self-verification when applicable.]
 
 ## Finding evidence
 

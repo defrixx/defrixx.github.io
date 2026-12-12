@@ -15,7 +15,6 @@ class APITests(unittest.TestCase):
         from spec_enricher.registry import Registry
         from spec_enricher.storage import Store
 
-        self.login()
         pid, peer = self.project("File credential A"), self.project("File credential B")
         self.app.state.secrets.files["file:llm_api_key"] = Path("/run/secrets/SYNTHETIC_FILE")
         store = Store(Path(self.directory.name) / "app.sqlite3")
@@ -68,12 +67,10 @@ class APITests(unittest.TestCase):
         finally:
             store.close()
 
-    def test_second_server_cannot_rotate_bootstrap_or_recover_a_live_installation(self):
+    def test_second_server_cannot_recover_a_live_installation(self):
         root = Path(self.directory.name)
-        token = (root / "bootstrap.token").read_bytes()
         with self.assertRaisesRegex(ValueError, "lifecycle_operation_already_active"):
             create_app(root, ORIGIN)
-        self.assertEqual((root / "bootstrap.token").read_bytes(), token)
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             with TestClient(create_app(root, ORIGIN), base_url=ORIGIN):
@@ -83,7 +80,6 @@ class APITests(unittest.TestCase):
                 self.assertEqual(replacement.get("/health").status_code, 200)
 
     def test_project_purge_is_explicit_scope_checked_and_clears_session_secrets(self):
-        self.login()
         a, b = self.project("A"), self.project("B")
         ref = self.app.state.secrets.put(a, "SYNTHETIC_KEY_TO_BE_REMOVED_12345")
         other_ref = self.app.state.secrets.put(b, "SYNTHETIC_KEY_TO_RETAIN_54321")
@@ -119,7 +115,6 @@ class APITests(unittest.TestCase):
         self.assertEqual(self.app.state.secrets.get(b, other_ref), "SYNTHETIC_KEY_TO_RETAIN_54321")
 
     def test_known_credential_cannot_be_uploaded_or_persisted_as_configuration(self):
-        self.login()
         pid = self.project("Credential scope")
         value = "SYNTHETIC_APP_CREDENTIAL_NEVER_IN_CONTENT_987654"
         self.client.post(
@@ -166,27 +161,18 @@ class APITests(unittest.TestCase):
         self.client.__exit__(None, None, None)
         self.directory.cleanup()
 
-    def login(self):
-        token = (Path(self.directory.name) / "bootstrap.token").read_text()
-        response = self.client.post(
-            "/api/v1/session/bootstrap", json={"token": token}, headers=self.headers
-        )
-        self.assertEqual(response.status_code, 200, response.text)
-        self.assertIn("HttpOnly", response.headers["set-cookie"])
-        self.assertIn("SameSite=strict", response.headers["set-cookie"])
-        self.headers["X-CSRF-Token"] = response.json()["csrf_token"]
-        return token
-
     def project(self, name):
         response = self.client.post("/api/v1/projects", json={"name": name}, headers=self.headers)
         self.assertEqual(response.status_code, 201, response.text)
         return response.json()["id"]
 
-    def test_session_host_origin_csrf_and_single_use_bootstrap(self):
-        self.assertEqual(self.client.get("/api/v1/projects").status_code, 401)
-        token = self.login()
+    def test_local_access_and_host_origin_restrictions(self):
+        self.assertEqual(self.client.get("/api/v1/projects").status_code, 200)
         self.assertEqual(
             self.client.get("/api/v1/projects", headers={"Host": "evil.example"}).status_code, 403
+        )
+        self.assertEqual(
+            self.client.get("/api/v1/projects", headers={"Origin": "https://evil.example"}).status_code, 403
         )
         self.assertEqual(
             self.client.post(
@@ -195,22 +181,19 @@ class APITests(unittest.TestCase):
             403,
         )
         self.assertEqual(
-            self.client.post(
-                "/api/v1/projects", json={"name": "A"}, headers={"Origin": ORIGIN}
-            ).status_code,
+            self.client.post("/api/v1/projects", json={"name": "A"}).status_code,
             403,
         )
         self.assertEqual(
             self.client.post(
-                "/api/v1/session/bootstrap", json={"token": token}, headers=self.headers
+                "/api/v1/projects", json={"name": "A"}, headers={"Origin": ORIGIN}
             ).status_code,
-            401,
+            201,
         )
         response = self.client.get("/health")
         self.assertIn("frame-ancestors 'none'", response.headers["Content-Security-Policy"])
 
     def test_upload_original_bytes_project_scope_and_unsafe_document(self):
-        self.login()
         a, b = self.project("A"), self.project("B")
         data = "Кириллица\r\n\r\nOriginal bytes.\r\n".encode()
         result = self.client.post(
@@ -237,7 +220,6 @@ class APITests(unittest.TestCase):
         self.assertEqual(ref.status_code, 201, ref.text)
 
     def test_catalog_preview_commit_idempotence_isolation_and_disable(self):
-        self.login()
         a, b = self.project("A"), self.project("B")
         value = Path("templates/requirements.example.json").read_bytes()
         preview = self.client.post(
@@ -279,7 +261,6 @@ class APITests(unittest.TestCase):
         )
 
     def test_duplicate_json_keys_rejected_before_project_mutation(self):
-        self.login()
         for media_type in (
             None,
             "application/json",
@@ -297,7 +278,6 @@ class APITests(unittest.TestCase):
                 self.assertEqual(self.client.get("/api/v1/projects").json(), [])
 
     def test_supported_json_media_types_keep_valid_mutations_and_bound_structure(self):
-        self.login()
         for media_type in (
             None,
             "application/json; charset=utf-8",

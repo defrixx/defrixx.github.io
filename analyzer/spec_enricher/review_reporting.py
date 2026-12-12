@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import io
 import json
+import re
 import uuid
 import zipfile
 
@@ -31,18 +32,45 @@ def review_report(repo, project_id, run_id):
     output = latest_output(repo, project_id, run_id, "stage.P6.output")
     if output is None:
         raise RunConflict("report_not_ready")
+    catalog = latest_output(repo, project_id, run_id, "catalog.snapshot") or {}
+    records = {item["id"]: item for item in catalog.get("requirements", [])}
+    p2 = latest_output(repo, project_id, run_id, "stage.P2.output") or {}
+    blocks = {item["id"]: item for item in p2.get("proposed_blocks", [])}
+    documents = {item["id"]: item for item in manifest.get("documents", [])}
+
+    def citation(ref):
+        block = blocks.get(ref.get("block_id"))
+        if not block:
+            return dict(ref)
+        document = documents.get(block["snapshot_id"], {})
+        quote = ref.get("quote", "")
+        offset = block["text"].find(quote) if quote else -1
+        line = block["start_line"] + block["text"][:offset].count("\n") if offset >= 0 else block["start_line"]
+        end_line = line + quote.count("\n") - int(quote.endswith("\n")) if quote else block["end_line"]
+        return dict(ref, document_id=block["snapshot_id"], document_name=document.get("name"),
+                    start_line=line, end_line=end_line)
     # Read immutable P6, not mutable documents or today's catalog.
     matrix = []
     for row in output.get("matrix", []):
         assessment = row.get("document", row.get("documentary_assessment", row.get("proposed", row.get("assessment"))))
+        record = records.get(row["requirement_id"], {})
+        clauses = assessment.get("clause_assessments", {}) if isinstance(assessment, dict) else {}
         matrix.append({"requirement_id": row["requirement_id"], "version": row.get("version"),
-                       "assessment": assessment})
+                       "title": record.get("title"), "statement": record.get("statement"),
+                       "domain": record.get("domain"), "assessment": assessment,
+                       "evidence": [citation(ref) for clause in clauses.values()
+                                    for ref in clause.get("evidence", clause.get("evidence_refs", []))]})
     findings = output.get("findings", [])
     for finding in findings:
         finding["assessment"] = finding.pop("proposed_assessment", finding.get("assessment"))
         finding.pop("baseline_assessment", None)
         finding.pop("change_effect", None)
         finding["implementation_verification"] = "not_verified"
+        record = records.get(finding.get("requirement_id"), {})
+        finding["requirement_title"] = record.get("title")
+        finding["requirement_statement"] = record.get("statement")
+        finding["domain"] = record.get("domain")
+        finding["evidence_refs"] = [citation(ref) for ref in finding.get("evidence_refs", [])]
     decisions = repo.store.connection.execute(
         "SELECT target_id,decision,comment,revision FROM review_decisions WHERE project_id=? AND run_id=? AND target_kind='finding' ORDER BY revision",
         (project_id, run_id),
@@ -63,6 +91,7 @@ def review_report(repo, project_id, run_id):
         "review_revision": run["review_revision"], "matrix": matrix, "findings": findings,
         "review_decisions_supported": False,
         "scope_confirmations": output.get("scope_confirmations", []),
+        "partition_coverage": output.get("partition_coverage", []),
         "questions": list(dict.fromkeys(output.get("questions", []))),
         "incomplete": incomplete, "unknown_requirements": unknown,
         "coverage": {"rows": len(matrix), "active_requirements": expected_requirements},
@@ -75,23 +104,55 @@ def review_report(repo, project_id, run_id):
 
 
 def report_markdown(report):
+    def text(value):
+        value = str(value or "").replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\n", " ")
+        return re.sub(r"([\\`*_{}\[\]()#!|])", r"\\\1", value)
+
+    def evidence_lines(refs):
+        result = []
+        for ref in refs:
+            location = ref.get("document_name") or ref.get("document_id") or ref.get("block_id", "")
+            if ref.get("start_line"):
+                location += ":" + str(ref["start_line"])
+                if ref.get("end_line") and ref["end_line"] != ref["start_line"]:
+                    location += "-" + str(ref["end_line"])
+            result.append("  - Source: " + text(location))
+            if ref.get("quote"):
+                result.append("    Quote: " + text(ref["quote"]))
+        return result
+
     lines = ["# Document security review", "", report["notice"], "",
              f"Run: {report['run_id']}; status: {report['run_status']}; review revision: {report['review_revision']}",
              f"Incomplete: {report['incomplete']}; unknown/not assessed: {report['unknown_requirements']}",
              "", "## Requirements", ""]
     for row in report["matrix"]:
         assessment = row["assessment"] or {}
-        lines.append(f"- {row['requirement_id']} ({row['version']}): {assessment.get('assessment', 'unknown')}; applicability: {assessment.get('applicability', 'unknown')}")
+        lines.append(f"### {text(row['requirement_id'])}: {text(row.get('title'))}")
+        lines.append(text(row.get("statement")))
+        lines.append(f"Status: {text(assessment.get('assessment', 'unknown'))}; applicability: {text(assessment.get('applicability', 'unknown'))}; version: {text(row.get('version'))}")
+        if assessment.get("reason"):
+            lines.append("Reason: " + text(assessment["reason"]))
+        for clause in assessment.get("clause_assessments", {}).values():
+            if clause.get("explanation"):
+                lines.append("- " + text(clause["explanation"]))
+        lines.extend(evidence_lines(row.get("evidence", [])))
+        lines.append("")
     lines += ["", "## Findings", ""]
     for finding in report["findings"]:
-        lines += [f"- {finding['id']}: {finding.get('type', '')}; {finding.get('review_state', 'unreviewed')}",
-                  "  " + str(finding.get("explanation", "")),
-                  "  " + str(finding.get("suggested_resolution", ""))]
-    lines += ["", "## Questions", ""] + ["- " + str(q) for q in report["questions"]]
+        lines += [f"### {text(finding.get('requirement_id') or finding['id'])}: {text(finding.get('requirement_title'))}",
+                  f"Status: {text(finding.get('assessment'))}; review: {text(finding.get('review_state', 'unreviewed'))}",
+                  text(finding.get("explanation")), text(finding.get("suggested_resolution"))]
+        lines.extend(evidence_lines(finding.get("evidence_refs", [])))
+        lines.append("")
+    lines += ["", "## Questions", ""] + ["- " + text(q) for q in report["questions"]]
+    if report.get("partition_coverage"):
+        lines += ["", "## Partitioned document coverage", ""]
+        for coverage in report["partition_coverage"]:
+            lines.append(f"- {text(coverage['requirement_id'])}, {text(coverage['stage'])}: {coverage['chunks']} parts, {coverage['covered_blocks']} blocks; consolidation: {text(coverage['merge'])}")
     lines += ["", "## Pinned sources", "", "Full source references, hashes and evidence are in review.json and run-manifest.json.",
               "Manifest SHA-256: " + report["manifest_sha256"]]
     for document in report["documents"]:
-        lines.append("- " + json.dumps(document, ensure_ascii=False))
+        lines.append("- " + text(document.get("name") or document.get("id")) + ": " + text(document.get("sha256")))
     return ("\n".join(lines) + "\n").encode()
 
 

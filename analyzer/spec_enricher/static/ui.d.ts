@@ -4,10 +4,6 @@ interface UIElements {
   "#detail-content": HTMLDivElement;
   "#details": HTMLDialogElement;
   "#details-close": HTMLButtonElement;
-  "#login": HTMLDialogElement;
-  "#login-error": HTMLParagraphElement;
-  "#login-form": HTMLFormElement;
-  "#login-token": HTMLInputElement;
   "#main": HTMLElement;
   "#new-project": HTMLButtonElement;
   "#page-error": HTMLParagraphElement;

@@ -171,11 +171,7 @@ class ConnectionAPITests(unittest.TestCase):
         self.app = create_app(self.root, ORIGIN)
         self.client = TestClient(self.app, base_url=ORIGIN)
         self.client.__enter__()
-        token = (self.root / "bootstrap.token").read_text()
-        result = self.client.post(
-            "/api/v1/session/bootstrap", json={"token": token}, headers={"Origin": ORIGIN}
-        )
-        self.headers = {"Origin": ORIGIN, "X-CSRF-Token": result.json()["csrf_token"]}
+        self.headers = {"Origin": ORIGIN}
         self.a = self.client.post(
             "/api/v1/projects", json={"name": "A"}, headers=self.headers
         ).json()["id"]

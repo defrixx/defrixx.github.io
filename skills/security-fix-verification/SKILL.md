@@ -1,11 +1,13 @@
 ---
 name: security-fix-verification
-description: Verify whether specified security findings are repaired in a patched revision or candidate, including affected bypass paths and allowed behavior. Use for remediation verification, not initial vulnerability discovery or automatic code fixes.
+description: Recheck specified security findings after a patch or in a candidate revision, including bypass paths and allowed behavior. Use for remediation verification, not discovery of an unknown vulnerability or automatic code fixes.
 ---
 
 # Security fix verification
 
 Use this skill for “recheck F-007 after this patch” or a selected remediation set. A new repository audit is a security-review task; implementing a repair is a secure-development task. Neither is a prerequisite or implicitly authorized by verification.
+
+“Investigate whether this unknown path is vulnerable” selects security-review; “fix F-007 and verify it” authorizes the requested implementation and verification stages.
 
 1. Record the selected finding IDs, reported defect, expected secure behavior, original evidence/revision if available, patched revision or working snapshot, dirty state, candidate/applied state, and authorized scope. Assign an origin-scoped ID if none exists. Ask only for missing information that prevents progress; ordinary prose findings are valid input.
 2. Read [verification method](references/verification-method.md). Reconstruct attacker control, entry, guards, operation, and impact. Inspect the actual change and surrounding flow, not just the claimed fix. Keep incomplete links explicit.
@@ -26,6 +28,8 @@ Present concrete outcomes, selected evidence and next actions. Preserve factual 
 ## Report evidence check
 
 Before delivery, reconcile each verdict with the recorded cases and counts at the assessed revision. Keep partially_fixed when any relevant bypass remains. A passing candidate remains a candidate until application to the named target is observed. State self-verification only when this assistant actually implemented the assessed change; a supplied fixture or patch does not establish authorship.
+
+Only report a skill fingerprint when its bytes have actually been fingerprinted; a skill name is not a fingerprint. Use unknown when unavailable. Check case arguments against the actual function signature before presenting an example.
 
 For a combined workflow, carry the report template's action ledger forward using the original finding IDs. Keep historical assessments and evidence; update implementation and verification states separately. Summarize unresolved items first. A standalone use requires no sibling skill or shared repository file.
 

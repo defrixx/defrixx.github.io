@@ -38,6 +38,8 @@ Before delivery, match every verified condition to evidence for that exact prope
 
 For a combined workflow, carry the report template's action ledger forward using the original finding IDs. Keep historical assessments and evidence; update implementation and verification states separately. Summarize unresolved items first. A standalone use requires no sibling skill or shared repository file.
 
+When handing off finding-based work, use the [handoff contract](references/handoff-contract.md) and development mapping; record actual candidate or applied state and keep the original assessment. Prose is sufficient; JSON is optional. Ordinary implementation without findings need not invent a finding.
+
 ## Architecture and stateful changes
 
 Use [architecture profiles](references/architecture-profiles.md) to select controls against actual interfaces and actors, then map them to the requirements index's existing condition IDs. Profiles add selection guidance, not new normative requirements. For cached/deferred data, retries and independently committed effects, use [lifecycle and recovery scenarios](references/lifecycle-and-recovery.md) with the applicable authorization, business-logic, storage and event conditions. State the effective transition/recovery contract before implementation and test both permitted behavior and forbidden effects.

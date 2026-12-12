@@ -2,6 +2,8 @@
 
 Template: replace prompts with actual evidence. Omit empty optional sections.
 
+For a subsequent stage, map this report to the [handoff contract](../references/handoff-contract.md), preserving every raw ordinal, disposition, canonical identity and proven alias. Prose or optional JSON may carry the fields.
+
 ## Result and next actions
 
 [Unique confirmed findings, raw signals, hypotheses, unprocessed/out-of-scope counts, prioritized next step.]

@@ -1,12 +1,24 @@
 
 # Sensitive Data Cleanup
 
-Standalone local utility for preparing a separate redacted copy of supported files. No coding agent is required. The original input is not modified by ordinary scan or copy modes.
+Prepare a separate redacted copy of supported files with a local Python helper, or use the accompanying workflow for a contextual review before sharing. The helper runs without a coding agent and preserves the source in its ordinary scan and copy modes.
 
-Run `python3 -B scripts/cleanup.py --help` from this directory for available options. See the helper contract for supported inputs and output limits.
+## Start with the local helper
+
+Python 3.9+ and POSIX filesystem operations are required. From this directory, choose an existing source and output parent and a new, disjoint destination:
+
+```sh
+python3 scripts/cleanup.py --source /path/to/input --output /path/to/new-scan --mode scan-only
+python3 scripts/cleanup.py --source /path/to/input --output /path/to/new-copy --mode clean-copy
+```
+
+Each run creates `report.json`; `clean-copy` also creates `files/` with opaque filenames. Exit `0` means processing completed within the selected detector coverage, `2` records partial coverage, and `1` indicates a fatal or configuration error. Review omissions and coverage in the report. The helper supports bounded UTF-8 text, JSON/JSONL and CSV; JPEG/PNG metadata cleanup is a separately selected mode. Use `--help` and the [helper contract](references/helper-contract.md) for policy, limits and format details.
+
+## Contextual review and delivery
+
+Use the workflow below to classify candidates, choose a sensitivity policy and verify the final copy and its references. The helper's automatic rescan uses the same detector; assess remaining sensitive data with an independent review appropriate to the material. For compound formats, select the additional tools and component coverage explicitly.
 
 Imported from Product-security-skills revision `dbc7980`; MIT license retained.
-
 
 ## Task examples
 

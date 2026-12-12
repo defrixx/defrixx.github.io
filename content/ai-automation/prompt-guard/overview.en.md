@@ -64,6 +64,10 @@ Profiles contain representative English, Spanish, Russian and Japanese expressio
 
 Schema v2 adds `normalized` detection views and `assembled` rules. Normalized views remove Unicode format characters, apply NFKC and, for case-insensitive rules, casefold; replacements map back to original spans. They do not decode base64 or transliterate arbitrary confusable alphabets. Assembled rules check source-selected messages in order using `assembly_separator`; set it to the application's actual text composition. These rules can block or request review, but cannot sanitize across message boundaries.
 
+## Choose a policy for your application
+
+Maintain a private labeled set of allowed tasks and attack attempts covering the application's languages and sources, including quotations, assembled context and tool results. For each policy release, count missed attacks, false blocks, `review` and `error` separately. Check sanitized payloads and the application's actual message composition as well. The [evaluation example](https://github.com/defrixx/defrixx.github.io/tree/main/tools/prompt-guard#evaluate-a-policy-for-your-application) counts outcomes without printing content. Assign a policy owner and update the set when languages, routes or relevant threats change; select the reviewed release through protected configuration.
+
 ## Application integration and policy protection
 
 1. Inspect incoming data and every new retrieval/tool round with trusted provenance. Check assembled context where fragments can combine into a prohibited expression.

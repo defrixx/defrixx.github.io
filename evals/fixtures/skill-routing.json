@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "cases": [
+    {"id":"verify-en","request":"Recheck finding F-007 after this patch, including alternate paths.","expected":["security-fix-verification"]},
+    {"id":"verify-ru","request":"Перепроверь F-007 после исправления и проверь обходные пути.","expected":["security-fix-verification"]},
+    {"id":"review-en","request":"Investigate whether the unknown export path is vulnerable.","expected":["security-review"]},
+    {"id":"review-ru","request":"Проверь, есть ли уязвимость в неизвестном обработчике экспорта.","expected":["security-review"]},
+    {"id":"triage-en","request":"Triage the existing scanner output without modifying the code.","expected":["security-report-triage"]},
+    {"id":"triage-ru","request":"Разбери результаты сканера, код не изменяй.","expected":["security-report-triage"]},
+    {"id":"repair-en","request":"Fix F-007 and verify the resulting patch.","expected":["secure-development","security-fix-verification"]},
+    {"id":"repair-ru","request":"Исправь F-007 и проверь исправление.","expected":["secure-development","security-fix-verification"]},
+    {"id":"full-en","request":"Triage this report, fix confirmed findings and verify the patches.","expected":["security-report-triage","secure-development","security-fix-verification"]},
+    {"id":"full-ru","request":"Разбери отчет сканера, исправь подтвержденные проблемы и проверь исправления.","expected":["security-report-triage","secure-development","security-fix-verification"]}
+  ]
+}

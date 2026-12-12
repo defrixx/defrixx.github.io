@@ -252,6 +252,14 @@ the clause obligation and its force/qualifiers remain authoritative.
 A statement that a safeguard is "not specified", missing or undecided is a design
 gap (not_addressed with known scope), not an instruction forbidding/disabling that
 safeguard. Contradiction needs an explicitly incompatible design, not an omission.
+Before assigning contradicted_by_spec, identify in the cited text the concrete
+design action or decision that conflicts with this exact clause; explain both the
+action and the conflicting duty. A statement that says only "authorization is not
+specified" or "авторизация не описана" documents a gap, even though it explicitly
+mentions authorization. An explicit decision such as "all requests bypass the
+required authorization check" can contradict that duty. If the cited text does not
+establish an incompatible action and scope is known, use not_addressed; if scope or
+the meaning of the text is unclear, use unknown and ask a specific question.
 Assess each exact obligation independently. Do not transfer a violation to a
 neighboring requirement merely because both concern logging, access, or another
 shared feature. Preserve positive statements about the other control unless that

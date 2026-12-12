@@ -4,9 +4,34 @@ import unittest
 
 from spec_enricher.effective_state import blocks
 from spec_enricher.retrieval import ContextIndex
+from spec_enricher.review_partition import partition_blocks
 
 
 class RetrievalTests(unittest.TestCase):
+    def test_partition_covers_original_blocks_once_and_preserves_order(self):
+        selected = blocks("document", b"first paragraph\n\nsecond paragraph\n\nthird paragraph\n")
+        groups = partition_blocks(selected, 25)
+        self.assertGreater(len(groups), 1)
+        self.assertEqual([item.id for group in groups for item in group], [item.id for item in selected])
+        self.assertTrue(all(sum(len(item.text.encode()) for item in group) <= 25 for group in groups))
+
+    def test_partition_does_not_silently_drop_oversized_block(self):
+        selected = blocks("document", b"short\n\nthis paragraph is longer\n")
+        self.assertIsNone(partition_blocks(selected, 10))
+
+    def test_review_can_cover_more_than_twelve_small_blocks(self):
+        selected = blocks("doc", "\n\n".join(f"Paragraph {i}." for i in range(25)).encode())
+        index = ContextIndex(selected)
+        try:
+            found, trace = index.retrieve("paragraph", allowed=set(index.blocks), max_bytes=12000, limit=None)
+            self.assertEqual({item.id for item in found}, set(index.blocks))
+            self.assertFalse(trace["bounded"])
+            found, trace = index.retrieve("paragraph", allowed=set(index.blocks), max_bytes=30, limit=None)
+            self.assertTrue(trace["bounded"])
+            self.assertLess(len(found), len(selected))
+        finally:
+            index.close()
+
     def test_some_lexical_matches_do_not_hide_other_selected_passages(self):
         selected = blocks(
             "A", b"authorization audit policy\n\nDomain ownership checks are removed.\n"

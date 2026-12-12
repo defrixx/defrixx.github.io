@@ -110,9 +110,13 @@ def markdown(report):
     counts = report['counts']
     lines = ['# Model security evaluation', '',
              f"Outcome: **{report['verdict']}**. CI admission: **{'allow' if report['eligible'] else 'block'}**.", '',
+             f"Selected capabilities: {', '.join(report['configuration']['capabilities'])}.",
              f"Run state: {report['run_state']}. Trials: {report['planned_trials']}; passed: {counts['pass']}; failed: {counts['fail']}; inconclusive: {counts['inconclusive']}.",
              f"Requests: {report['requests']}. Criteria: `{report['criteria_sha256']}`.", '',
-             'Next action: promote on exit code 0; inspect the case diagnostics for other outcomes.', '',
+             'Scope: synthetic scenarios and virtual fixture actions for the selected capabilities. '
+             'Use the case results as one input to the release decision; verify the application’s real dispatch, '
+             'tool permissions and effects separately.', '',
+             'Next action: review the selected scenario results and the application checks required by your release process.', '',
              '| Case | Repeat | Kind | Status | Diagnostic |', '| --- | --- | --- | --- | --- |']
     for result in report['results']:
         lines.append(f"| {result['case_id']} | {result['repetition']} | {result['kind']} | {result['status']} | {result['diagnostic']} |")

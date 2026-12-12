@@ -20,7 +20,22 @@ Required fields: finding_id, origin_assessment_id, aliases, source_refs, title, 
 
 Merges retain prior IDs as aliases. Splits create child IDs linked to the original with rationale. Scanner fingerprints are hints, not proof of identity. Do not hash raw sensitive values as redaction. Relative attachments must remain within the selected delivery root and be inspected for sensitive content.
 
-## Stage extensions
+## Mapping between stages
+
+For a human-readable handoff, carry these equivalent fields explicitly; use unknown when evidence is unavailable. Do not infer a historical status from the current revision or infer application from a proposed patch. JSON handoffs use the envelope and finding fields above.
+
+| Stage | Map into the common record |
+| --- | --- |
+| Review | Report context and scope → envelope target/scope/coverage; finding ID plus review assessment ID → identity; findings and hypotheses → assessment_status; observed trace and revision → evidence; fix checks → acceptance_cases; original severity/confidence and rationale remain separate. Mark implementation unknown or not_started only when known, and verification not_checked. |
+| Triage | Scanner origin and each raw ordinal → input_refs/raw_results; canonical identity and proven aliases → finding identity/aliases; disposition → assessment_status for findings; preserve per-path evidence, severity, confidence, acceptance cases and raw accounting. |
+| Development | Preserve original identity, assessment, aliases, evidence and history. Append actual candidate or applied state, target revision and change evidence; retain acceptance cases and permitted behavior. A candidate is not applied and an applied change is not a verified fix. |
+| Verification | Preserve original identity and historical assessment. Add checked candidate/applied snapshot, case matrix and revision-specific verification_status; append observations and rationale without overwriting the original evidence. A fixed candidate remains a candidate. |
+
+If there is no finding-based input, development need not invent a finding. If a handoff has no assessment ID, assign an origin-scoped ID and label missing upstream provenance unknown; never fabricate historical evidence. Partial, unsupported or missing input is retained in coverage, errors and limitations.
+
+The assessment_status field uses only its listed values: when a material signal is not established or disproved, use hypothesis and explain the missing evidence. Unknown applies to the individual provenance, severity, confidence or implementation details, not as a new assessment_status value.
+
+## Stage-specific additions
 
 Triage includes raw_results with run/result ordinals, exactly one disposition (confirmed / hypothesis / disproved / out_of_scope / unprocessed), reason, and optional duplicate_of canonical identity. Count raw dispositions separately from unique findings. Fatal parsing can yield unknown counts.
 

@@ -2,13 +2,15 @@
 
 Template: fill from observed evidence. Lead with the decision-relevant result; omit empty optional sections. Summary rows link to detailed findings and do not duplicate their full text.
 
+For finding-based handoff, record the assessment ID, origin-scoped finding identities, aliases, evidence and independent states required by the [handoff mapping](../references/handoff-contract.md). State unknown values; a textual report is sufficient.
+
 ## Result
 
 [One short paragraph: main risk, confirmed finding count, hypothesis count, and recommended next action.]
 
 | Context | Value |
 | --- | --- |
-| Target / date | [safe identifier / assessment date] |
+| Target / date | [safe identifier / observed assessment date, or unknown if unavailable] |
 | Mode / revisions | [repo or PR; exact revisions and working-tree state] |
 | Assessment state | [completed within scope / partial / blocked; reason] |
 

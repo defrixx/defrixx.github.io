@@ -138,7 +138,7 @@ async function renderDocumentReview(pid, content, isCurrent, preset) {
   const stageRequests = connectionField(advanced, t("Maximum requests per stage", "Максимум запросов на этап"), preset.limits?.stage_max_requests || 100, "number"); stageRequests.min = "1"; stageRequests.max = "10000";
   const tokens = connectionField(advanced, t("Token budget", "Лимит токенов"), preset.limits?.max_tokens || 256000, "number"); tokens.min = "1";
   const seconds = connectionField(advanced, t("Time limit, seconds", "Лимит времени, секунд"), preset.limits?.wall_seconds || 1800, "number"); seconds.min = "1";
-  const batchSize = connectionField(advanced, t("Requirements per batch", "Требований в пакете"), preset.limits?.batch_size || 4, "number"); batchSize.min = "1"; batchSize.max = "20";
+  const batchSize = connectionField(advanced, t("Predicates or clauses per request", "Условий или пунктов требования в запросе"), preset.limits?.batch_size || 4, "number"); batchSize.min = "1"; batchSize.max = "20";
   const stepMode = connectionField(advanced, t("Approve each external call", "Подтверждать каждый внешний вызов"), preset.step_mode || false, "checkbox");
   advanced.append(element("p", t("Custom prompts, skills, and saved pipelines are not supported in document review yet. Use the advanced comparison mode for those configurations.", "Собственные промпты, навыки и сохранённые сценарии пока не поддерживаются в проверке документов. Для этих настроек используйте дополнительный режим сравнения."), "muted"));
   form.append(advanced);
@@ -168,6 +168,16 @@ async function renderDocumentReview(pid, content, isCurrent, preset) {
         `${request.review_document_ids.length} documents · ${plan.active_requirements} requirements. The model receives the selected document text and requirements.`,
         `Документов: ${request.review_document_ids.length} · требований: ${plan.active_requirements}. Модель получит выбранные документы и требования.`,
       )), element("pre", JSON.stringify(plan.destinations, null, 2)), element("p", plan.future_payloads, "notice"), element("p", t("Only document assessment runs. No change inference, rewritten specification, or patch acceptance is required to get the report.", "Выполняется только оценка документов. Для отчёта не нужны поиск изменений, переписанная спецификация или принятие правок.")));
+      if (plan.review_estimate) {
+        const estimate = plan.review_estimate;
+        preview.append(element("p", t(
+          `Estimated applicability calls without cache: ${estimate.p3_fresh_calls}, including consolidation when needed. Assessment, retries and additional retrieval may require more calls and tokens.`,
+          `Примерное число запросов для определения применимости без кэша: ${estimate.p3_fresh_calls}, включая объединение результатов при необходимости. Оценка требований, повторные запросы и дополнительный поиск могут потребовать больше запросов и токенов.`,
+        )));
+        if (estimate.p3_exceeds_stage_limit || estimate.p3_exceeds_total_limit) preview.append(element("p", t("Without cached results, the estimated applicability calls exceed a configured request limit. Select a smaller catalog or increase the limits before starting.", "Без использования кэша примерное число запросов для определения применимости превышает заданный лимит. Выберите меньший каталог или увеличьте лимиты перед запуском."), "notice"));
+        if (estimate.unpartitionable_block) preview.append(element("p", t("A document block exceeds the available context. Affected assessments remain unknown; increase the model context budget or split the document into smaller paragraphs.", "Блок документа превышает доступный контекст. Затронутые оценки останутся неизвестными; увеличьте контекст модели или разделите документ на более короткие абзацы."), "notice"));
+        else if (estimate.document_exceeds_context) preview.append(element("p", t(`Large documents will be scanned in parts (applicability: ${estimate.partition_counts.P3}; assessment: ${estimate.partition_counts.P5}), followed by evidence consolidation. This requires multiple model calls per requirement and may need higher token and time budgets.`, `Большие документы будут проверены по частям (применимость: ${estimate.partition_counts.P3}; оценка: ${estimate.partition_counts.P5}), после чего найденные подтверждения будут объединены. Для каждого требования потребуется несколько запросов к модели; возможно, придётся увеличить лимиты токенов и времени.`), "notice"));
+      }
       preview.append(disclosure(t("Inspect exact first request", "Посмотреть точный первый запрос"), element("pre", JSON.stringify(plan.first_payload_preview, null, 2))));
       startButton = action(t("Start document review", "Запустить проверку документов"), async () => {
         if (!isCurrent() || current !== generation) return;
@@ -1092,6 +1102,19 @@ async function documentReviewResults(pid, rid, target, isCurrent) {
     ? t("Incomplete coverage: some assessments could not be completed. Do not treat this report as a pass.", "Проверка неполная: часть оценок не завершена. Этот отчёт нельзя считать успешной проверкой.")
     : t("Report generated. This is not a security certification or a blanket pass.", "Отчёт сформирован. Это не сертификат безопасности и не общий вердикт об успехе.")),
     element("p", t(`${report.matrix.length} requirements · ${report.unknown_requirements} unknown or not assessed · ${report.findings.length} findings`, `Требований: ${report.matrix.length} · неизвестно или не оценено: ${report.unknown_requirements} · замечаний: ${report.findings.length}`)));
+  if (report.partition_coverage?.length) {
+    const mergeLabel = (value) => ({
+      completed: t("completed", "завершено"),
+      evidence_exceeds_budget_or_absent: t("evidence missing or exceeds context", "нет подтверждений или они превышают контекст"),
+      context_exceeded: t("context exceeded", "превышен контекст"),
+      additional_evidence_requested: t("additional evidence requested", "запрошены дополнительные подтверждения"),
+      block_exceeds_budget: t("block exceeds context", "блок превышает контекст"),
+    }[value] || value);
+    target.append(disclosure(t("Document-part coverage", "Покрытие частей документов"), ...report.partition_coverage.map((item) => element("p", t(
+      `${item.requirement_id} · ${item.stage}: ${item.chunks} parts, ${item.covered_blocks} blocks; consolidation: ${mergeLabel(item.merge)}`,
+      `${item.requirement_id} · ${item.stage}: частей — ${item.chunks}, блоков — ${item.covered_blocks}; объединение: ${mergeLabel(item.merge)}`,
+    )))));
+  }
   const exportKey = crypto.randomUUID();
   target.append(action(t("Download independent report (Markdown + JSON)", "Скачать отдельный отчёт (Markdown + JSON)"), async () => {
     const result = await post(`${prefix}/report/exports`, { expected_review_revision: report.review_revision, idempotency_key: exportKey });
@@ -1103,28 +1126,53 @@ async function documentReviewResults(pid, rid, target, isCurrent) {
   const filter = connectionSelect(target, t("Show requirements", "Показать требования"), "all", [
     ["all", t("All assessments", "Все оценки")], ["unknown", t("Unknown or not assessed", "Неизвестно или не оценено")], ["not_addressed", t("Not addressed", "Не описано")], ["contradicted_by_spec", t("Contradictions", "Противоречия")], ["satisfied_by_spec", t("Supported by documents", "Подтверждено документами")],
   ]);
+  const search = connectionField(target, t("Search requirements, findings and source names", "Поиск по требованиям, замечаниям и именам документов"), "", "search");
+  const sort = connectionSelect(target, t("Sort by", "Сортировать по"), "status", [
+    ["status", t("Assessment", "Оценке")], ["domain", t("Domain", "Области")], ["title", t("Requirement", "Требованию")],
+  ]);
   const matrix = element("section", "", "stack"); target.append(matrix);
+  const matches = (value) => JSON.stringify(value).toLocaleLowerCase().includes(search.value.trim().toLocaleLowerCase());
+  const sourceElements = (refs) => (refs || []).flatMap((ref) => {
+    const location = [ref.document_name || ref.document_id || ref.block_id, ref.start_line && `${ref.start_line}${ref.end_line && ref.end_line !== ref.start_line ? `–${ref.end_line}` : ""}`].filter(Boolean).join(":");
+    const document = report.documents.find((item) => item.id === ref.document_id);
+    const openSource = document && ref.start_line ? action(t("Open source context", "Открыть контекст источника"), async () => {
+      const response = await fetch(`/api/v1/projects/${pid}/documents/${encodeURIComponent(document.id)}`);
+      if (!response.ok) throw new Error(t("The source snapshot is unavailable.", "Снимок источника недоступен."));
+      const bytes = await response.arrayBuffer();
+      const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", bytes))].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      if (hash !== document.sha256) throw new Error(t("The source snapshot no longer matches the report.", "Снимок источника больше не совпадает с отчётом."));
+      const lines = new TextDecoder().decode(bytes).split("\n");
+      const start = Math.max(0, ref.start_line - 4), end = Math.min(lines.length, (ref.end_line || ref.start_line) + 3);
+      details(location, lines.slice(start, end).map((line, index) => `${start + index + 1}: ${line}`).join("\n"));
+    }) : null;
+    return [location ? element("p", t(`Source: ${location}`, `Источник: ${location}`), "muted") : null, ref.quote ? element("blockquote", ref.quote) : null, openSource].filter(Boolean);
+  });
   const draw = () => {
     matrix.replaceChildren();
-    for (const row of report.matrix.filter((row) => filter.value === "all" || (filter.value === "unknown" ? ["unknown", "not_assessed"].includes(row.assessment?.assessment || "unknown") : row.assessment?.assessment === filter.value))) {
+    const rows = report.matrix.filter((row) => matches(row) && (filter.value === "all" || (filter.value === "unknown" ? ["unknown", "not_assessed"].includes(row.assessment?.assessment || "unknown") : row.assessment?.assessment === filter.value)));
+    const key = (row) => sort.value === "domain" ? row.domain : sort.value === "title" ? row.title : row.assessment?.assessment;
+    rows.sort((a, b) => String(key(a) || "").localeCompare(String(key(b) || "")) || a.requirement_id.localeCompare(b.requirement_id));
+    for (const row of rows) {
       const value = row.assessment || {};
-      matrix.append(disclosure(`${row.requirement_id} · ${assessmentLabel(value.assessment)}`, element("p", t(`Applicability: ${assessmentLabel(value.applicability)}`, `Применимость: ${assessmentLabel(value.applicability)}`)), element("p", value.reason || ""), ...(Object.values(value.clause_assessments || {}).flatMap((clause) => [element("p", clause.explanation || clause.reason || ""), ...(clause.evidence_refs || []).filter((ref) => ref.quote).map((ref) => element("p", ref.quote))])), element("pre", JSON.stringify(value, null, 2))));
+      matrix.append(disclosure(`${row.title || row.requirement_id} · ${assessmentLabel(value.assessment)}`, element("p", row.requirement_id, "muted"), element("p", row.statement || ""), element("p", t(`Applicability: ${assessmentLabel(value.applicability)}`, `Применимость: ${assessmentLabel(value.applicability)}`)), element("p", value.reason || ""), ...(Object.values(value.clause_assessments || {}).map((clause) => element("p", clause.explanation || clause.reason || ""))), ...sourceElements(row.evidence), disclosure(t("Technical details", "Технические подробности"), element("pre", JSON.stringify(value, null, 2)))));
     }
     if (!matrix.children.length) matrix.append(element("p", t("No matching requirements.", "Нет подходящих требований.")));
   };
-  filter.addEventListener("change", draw); draw();
+  filter.addEventListener("change", draw); sort.addEventListener("change", () => { draw(); drawFindings(); }); search.addEventListener("input", () => { draw(); drawFindings(); }); draw();
   target.append(element("h3", t("Findings", "Замечания")));
-  for (const finding of report.findings) {
+  const findingsPanel = element("section", "", "stack"); target.append(findingsPanel);
+  const drawFindings = () => { findingsPanel.replaceChildren();
+  const findings = report.findings.filter(matches);
+  findings.sort((a, b) => String(sort.value === "domain" ? a.domain || "" : sort.value === "title" ? a.requirement_title || "" : a.assessment || "").localeCompare(String(sort.value === "domain" ? b.domain || "" : sort.value === "title" ? b.requirement_title || "" : b.assessment || "")));
+  for (const finding of findings) {
     const card = element("section", "", "panel stack");
-    card.append(element("h4", finding.requirement_ref?.id || finding.requirement_id || finding.id), element("p", assessmentLabel(finding.assessment)), element("p", finding.explanation || finding.reason || ""));
+    card.append(element("h4", finding.requirement_title || finding.requirement_ref?.id || finding.requirement_id || finding.id), element("p", finding.requirement_id || "", "muted"), element("p", finding.requirement_statement || ""), element("p", assessmentLabel(finding.assessment)), element("p", finding.explanation || finding.reason || ""));
     if (finding.suggested_resolution) card.append(element("p", finding.suggested_resolution));
-    for (const ref of finding.evidence_refs || []) {
-      if (ref.quote) card.append(element("p", ref.quote));
-      if (ref.document_id) card.append(element("p", t(`Source: ${ref.document_id}`, `Источник: ${ref.document_id}`), "muted"));
-    }
-    card.append(disclosure(t("Evidence and details", "Доказательства и подробности"), element("pre", JSON.stringify(finding, null, 2)))); target.append(card);
+    card.append(...sourceElements(finding.evidence_refs));
+    card.append(disclosure(t("Technical details", "Технические подробности"), element("pre", JSON.stringify(finding, null, 2)))); findingsPanel.append(card);
   }
-  if (!report.findings.length) target.append(element("p", t("No findings listed. Check unknown assessments and incomplete coverage before drawing conclusions.", "Замечаний в списке нет. Перед выводами проверьте неизвестные оценки и полноту проверки.")));
+  if (!findingsPanel.children.length) findingsPanel.append(element("p", t("No matching findings. Check unknown assessments and incomplete coverage before drawing conclusions.", "Подходящих замечаний нет. Перед выводами проверьте неизвестные оценки и полноту проверки.")));
+  }; drawFindings();
   const otherQuestions = nonScopeQuestions(report);
   if (otherQuestions.length) target.append(disclosure(t(`Other questions to resolve (${otherQuestions.length})`, `Другие вопросы для уточнения (${otherQuestions.length})`), ...otherQuestions.map((question) => element("p", question))));
   if (report.scope_confirmations?.length) {

@@ -371,8 +371,14 @@ def audit_evidence_references(report, agent):
             "semantic_claim_review": "required; matching IDs do not prove that prose faithfully describes evidence"}
 
 
-def run_case(skill, with_skill, model, max_steps, max_tokens, timeout, responder=request, integrity=False, executable=False):
-    files, task = scenario(skill)
+def run_case(skill, with_skill, model, max_steps, max_tokens, timeout, responder=request, integrity=False, executable=False, case=None):
+    if case is None:
+        files, task = scenario(skill)
+    else:
+        if case['skill'] != skill or executable:
+            raise ValueError('case_skill_mismatch_or_unsupported_executable_checks')
+        files = dict(case['files'])
+        task = case['task']
     target_hashes = {p: digest(v) for p, v in files.items()}
     if with_skill:
         package = ROOT / ("tools" if skill == "sensitive-data-cleanup" else "skills") / skill
@@ -448,7 +454,11 @@ def run_case(skill, with_skill, model, max_steps, max_tokens, timeout, responder
                 break
             if not calls:
                 report = msg["content"]
-                status = "completed" if report.strip() else "empty_response"
+                if re.fullmatch(r'\s*<\|?tool_call\|?>\s*', report):
+                    status = "request_or_protocol_error"
+                    events.append({"error_type": "UnparsedToolCallMarker"})
+                else:
+                    status = "completed" if report.strip() else "empty_response"
                 break
             if len(calls) > 32:
                 status = "tool_call_limit"
@@ -475,7 +485,7 @@ def run_case(skill, with_skill, model, max_steps, max_tokens, timeout, responder
                     error["error_code"] = exc.code
             events.append(error)
             break
-    return {"skill": skill, "with_skill": with_skill, "task": task,
+    return {"skill": skill, "case_id": case['id'] if case else 'original', "with_skill": with_skill, "task": task,
             "status": status, "seconds": round(time.monotonic() - started, 3),
             "input_fingerprints": {p: digest(v) for p, v in files.items()},
             "target_fingerprints": target_hashes, "usage": usages, "events": events,
@@ -499,6 +509,8 @@ def main():
     parser.add_argument("--output", required=True)
     parser.add_argument("--model", default="qwen/qwen3.8-27b")
     parser.add_argument("--skill", choices=SKILLS, action="append")
+    parser.add_argument("--case", action="append", help="Select an expanded security case ID; repeat for multiple cases")
+    parser.add_argument("--security-corpus", action="store_true", help="Run all expanded security cases, optionally filtered by --skill")
     parser.add_argument("--mode", choices=("both", "with", "without"), default="both")
     parser.add_argument("--repetitions", type=int, default=1)
     parser.add_argument("--max-steps", type=int, default=8)
@@ -509,6 +521,20 @@ def main():
     parser.add_argument("--integrity", action="store_true", help="Pin and verify every chat request at dispatch")
     parser.add_argument("--executable-checks", action="store_true", help="Enable fixed synthetic cleanup/JSON/hash/isolated Python checks")
     args = parser.parse_args()
+    corpus_path = ROOT / 'evals/fixtures/security-behavior-cases.json'
+    corpus = json.loads(corpus_path.read_text())['cases']
+    by_id = {case['id']: case for case in corpus}
+    if args.case and (len(set(args.case)) != len(args.case) or any(key not in by_id for key in args.case)):
+        parser.error('case IDs must be known and unique')
+    if args.case and args.security_corpus:
+        parser.error('choose --case or --security-corpus')
+    if (args.case or args.security_corpus) and args.executable_checks:
+        parser.error('expanded cases do not support the original fixture executable checks')
+    selected = ([by_id[key] for key in args.case] if args.case else corpus if args.security_corpus else [])
+    if selected and args.skill:
+        selected = [case for case in selected if case['skill'] in args.skill]
+        if not selected:
+            parser.error('no selected cases match --skill')
     if min(args.max_steps, args.max_tokens, args.timeout, args.repetitions) < 1:
         parser.error("budgets must be positive")
     if args.reasoning is not None and args.api != "responses":
@@ -525,11 +551,11 @@ def main():
                 "runner_fingerprint": digest(Path(__file__).read_text()),
                 "support_fingerprints": {str(p.relative_to(ROOT)): hashlib.sha256(p.read_bytes()).hexdigest()
                     for p in [ROOT / "evals/pilot_checks.py", ROOT / "evals/pilot_python_check.py",
-                              *sorted((ROOT / "tools/prompt-integrity/src").rglob("*.py"))]},
+                              corpus_path, *sorted((ROOT / "tools/prompt-integrity/src").rglob("*.py"))]},
                 "configuration": vars(args), "endpoint": ENDPOINT,
                 "method": "independent bounded model pilot; human assessment required",
                 "substitutions": ["virtual input/output tools", "synthetic in-memory source fixture"],
-                "limits": ["one scenario per skill; repetition count recorded in configuration",
+                "limits": ["case selection and repetition count recorded in configuration",
                            "virtual file inventory; fixed checks only when enabled",
                            "no statistical skill-effect estimate; mode order alternates between repetitions",
                            "reasoning setting is requested or server-default; effective inference not independently verified",
@@ -543,16 +569,16 @@ def main():
     responder = partial(responses_request, reasoning=args.reasoning) if args.api == "responses" else request
     modes = [False, True] if args.mode == "both" else [args.mode == "with"]
     for repetition in range(args.repetitions):
-        for skill in args.skill or SKILLS:
+        for skill, case in ([(item['skill'], item) for item in selected] if selected else [(name, None) for name in args.skill or SKILLS]):
             for enabled in (modes if repetition % 2 == 0 else list(reversed(modes))):
                 print(json.dumps({"starting": skill, "with_skill": enabled, "repetition": repetition + 1}), flush=True)
                 result = run_case(skill, enabled, args.model, args.max_steps, args.max_tokens, args.timeout,
-                                  responder, integrity=args.integrity, executable=args.executable_checks)
+                                  responder, integrity=args.integrity, executable=args.executable_checks, case=case)
                 result["repetition"] = repetition + 1
                 suffix = "-r%d" % (repetition + 1) if args.repetitions > 1 else ""
-                filename = skill + ("-with" if enabled else "-without") + suffix + ".json"
+                filename = skill + ('-' + case['id'] if case else '') + ("-with" if enabled else "-without") + suffix + ".json"
                 save(output / filename, result)
-                summary = {k: result[k] for k in ("skill", "with_skill", "status", "seconds", "checks", "repetition")}
+                summary = {k: result[k] for k in ("skill", "case_id", "with_skill", "status", "seconds", "checks", "repetition")}
                 summary["evidence"] = filename
                 summaries.append(summary)
                 print(json.dumps(summary), flush=True)

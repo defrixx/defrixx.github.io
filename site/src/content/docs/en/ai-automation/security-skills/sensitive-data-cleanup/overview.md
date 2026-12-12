@@ -16,6 +16,17 @@ Provide the source folder, exclusions, sensitivity policy, and a fresh output de
 
 UTF-8 text, JSON, JSONL, and CSV cleanup; a separate mode removes JPEG/PNG metadata while preserving encoded pixels. `scripts/cleanup.py` requires Python 3.9+, the standard library, and POSIX filesystem operations. Read its helper contract before use.
 
+## Run the helper and review the result
+
+Run the script from the tool directory without an assistant. The source and output parent must exist; choose a fresh destination outside the source tree for each run:
+
+```sh
+python3 scripts/cleanup.py --source /path/to/input --output /path/to/new-scan --mode scan-only
+python3 scripts/cleanup.py --source /path/to/input --output /path/to/new-copy --mode clean-copy
+```
+
+Each run creates `report.json`; `clean-copy` also creates `files/` with opaque names. Exit `0` indicates completion within selected coverage, `2` partial coverage, and `1` a fatal or configuration error. Review omissions in the report and the [helper contract](https://github.com/defrixx/defrixx.github.io/blob/main/tools/sensitive-data-cleanup/references/helper-contract.md). The helper rescans using the same rules; separately assess the final copy for remaining sensitive data and broken file relationships. A person or assistant can perform the contextual review.
+
 ## Compound content and linked replacements
 
 The compound-content workflow adds component inventory and verification rules. It does not add built-in automatic ZIP/archive, Office, PDF, or OCR processing. The helper's formats remain UTF-8 text, JSON/JSONL, CSV, and the separately selected JPEG/PNG metadata-only mode; encoded pixels remain unexamined.

@@ -1,13 +1,8 @@
-"""Local session boundary. Source/model content cannot grant permissions."""
+"""Local browser boundary. Source/model content cannot grant permissions."""
 
 from __future__ import annotations
 
-import hmac
-import os
 import secrets
-import threading
-import time
-from pathlib import Path
 from urllib.parse import urlsplit
 
 from starlette.middleware.base import BaseHTTPMiddleware
@@ -30,50 +25,8 @@ def error(status: int, code: str, message: str, details=None):
     )
 
 
-def create_bootstrap(data_dir: Path) -> str:
-    data_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
-    token = secrets.token_urlsafe(48)
-    path = data_dir / "bootstrap.token"
-    temporary = data_dir / (".bootstrap-" + secrets.token_hex(8))
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(descriptor, "w") as stream:
-        stream.write(token)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(temporary, path)
-    return token
-
-
-class Sessions:
-    def __init__(self, data_dir: Path):
-        self.path = data_dir / "bootstrap.token"
-        self.lock = threading.Lock()
-        self.sessions: dict[str, tuple[str, float]] = {}
-
-    def bootstrap(self, token: str):
-        with self.lock:
-            try:
-                if self.path.is_symlink() or time.time() - self.path.stat().st_mtime >= 5 * 60:
-                    return None
-                expected = self.path.read_text()
-            except OSError:
-                return None
-            if not hmac.compare_digest(expected, token):
-                return None
-            self.path.unlink()
-            session_id, csrf = secrets.token_urlsafe(48), secrets.token_urlsafe(32)
-            self.sessions[session_id] = (csrf, time.monotonic() + 12 * 60 * 60)
-            return session_id, csrf
-
-    def get(self, session_id: str):
-        with self.lock:
-            now = time.monotonic()
-            self.sessions = {key: value for key, value in self.sessions.items() if value[1] > now}
-            return self.sessions.get(session_id)
-
-
 class LocalSecurity(BaseHTTPMiddleware):
-    def __init__(self, app, *, origin: str, sessions: Sessions, secret_store=None):
+    def __init__(self, app, *, origin: str, secret_store=None):
         super().__init__(app)
         parsed = urlsplit(origin)
         if (
@@ -87,9 +40,7 @@ class LocalSecurity(BaseHTTPMiddleware):
             raise ValueError("APP_ALLOWED_ORIGIN must be an exact loopback origin")
         self.origin = origin.rstrip("/")
         self.host = parsed.netloc
-        self.sessions = sessions
         self.secret_store = secret_store
-        self.bootstrap_attempts: list[float] = []
 
     async def dispatch(self, request, call_next):
         selected_language = request.headers.get("x-ui-language", "en")
@@ -121,30 +72,6 @@ class LocalSecurity(BaseHTTPMiddleware):
             return error(
                 403, "origin_required", translate("Для изменения данных нужен локальный Origin.")
             )
-        if request.url.path.startswith("/api/") and request.url.path != "/api/v1/session/bootstrap":
-            session = self.sessions.get(request.cookies.get("session", ""))
-            if session is None:
-                return error(
-                    401,
-                    "session_required",
-                    translate("Откройте одноразовую ссылку локального входа."),
-                )
-            if mutation and not hmac.compare_digest(
-                request.headers.get("x-csrf-token", ""), session[0]
-            ):
-                return error(
-                    403, "csrf_forbidden", translate("CSRF token отсутствует или устарел.")
-                )
-        if request.url.path == "/api/v1/session/bootstrap" and mutation:
-            now = time.monotonic()
-            self.bootstrap_attempts = [t for t in self.bootstrap_attempts if now - t < 60]
-            if len(self.bootstrap_attempts) >= 10:
-                return error(
-                    429,
-                    "bootstrap_rate_limit",
-                    translate("Слишком много попыток входа; повторите через минуту."),
-                )
-            self.bootstrap_attempts.append(now)
         # Count bytes even when Content-Length is missing or incorrect.
         limit = (
             34 * 1024 * 1024

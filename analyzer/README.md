@@ -15,7 +15,6 @@ macOS (Docker Desktop):
 ```sh
 mkdir -p config exports backups
 docker compose up -d --build app
-docker compose exec app python -m spec_enricher.cli bootstrap-url
 ```
 
 Windows PowerShell:
@@ -23,10 +22,9 @@ Windows PowerShell:
 ```powershell
 New-Item -ItemType Directory -Force config,exports,backups | Out-Null
 docker compose up -d --build app
-docker compose exec app python -m spec_enricher.cli bootstrap-url
 ```
 
-Open the printed one-time sign-in link. The UI is at <http://127.0.0.1:8080>. The link expires after five minutes; do not share it. Generate another with the same command if needed. Sessions expire after 12 hours or a restart.
+Open the UI at <http://127.0.0.1:8080>. The local API does not require a sign-in; applications on this machine can access project data while Analyzer is running.
 
 The first build downloads a pinned Alpine Linux image and hash-locked dependencies. The app does not install packages or download models at startup. Allow 2 CPUs / 2 GiB for the app, plus the resources your model needs.
 
@@ -66,9 +64,9 @@ For MCP and LM Studio native profiles, see the [Analyzer reference](REFERENCE.md
 
 - Single-user, localhost-only. Keep publication on `127.0.0.1`; this is not a public web server.
 - The container runs non-root with a read-only filesystem, dropped capabilities, and no Docker socket. Persistent data is separate.
-- Project data and history are scoped. One-time login, session, Host/Origin/CSRF, bounded parsing, path, schema, and citation checks are implemented.
+- Project data and history are scoped. Host/Origin checks, bounded parsing, path, schema, and citation checks are implemented.
 - Untrusted documents, catalog text, and model/tool outputs cannot authorize network access, change permissions, or execute commands.
-- Model output can be wrong despite valid structure and citations. Observed runs have confused missing documentation with an explicit contradiction. No detection-rate or security-certification claim is made.
+- Model output can be wrong despite valid structure and citations. No detection-rate or security-certification claim is made.
 - Third-party MCP servers control their own implementation. Read-only metadata does not prove the absence of server-side effects.
 - Known-secret guards are not universal data-loss prevention. Review documents before sending them to an external service.
 - Actual Windows Docker Desktop, auth/custom-port LM Studio, and a complete manual accessibility audit are not fully qualified by the available evidence.
@@ -76,7 +74,6 @@ For MCP and LM Studio native profiles, see the [Analyzer reference](REFERENCE.md
 
 ## Troubleshooting
 
-- **Sign-in link rejected:** generate a new link; it is single-use and time-limited.
 - **Model unreachable:** check the server, loaded model, host address, and exact approved private addresses.
 - **Capability passes, analysis fails:** check context size, stage errors, budgets, and output mode. Partial/unknown is not a passing result.
 - **Credential missing:** re-enter the session credential rather than adding it to a document or configuration file.

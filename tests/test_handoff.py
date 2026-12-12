@@ -13,6 +13,38 @@ def record():
 
 
 class HandoffTests(unittest.TestCase):
+    def test_synthetic_stages_preserve_identity_history_and_independent_states(self):
+        review=record()
+        review.update(assessment_id='review-1',stage='review',target={'revision':'A','dirty':False})
+        finding=review['findings'][0]
+        finding.update(origin_assessment_id='review-1', implementation_state='not_started',
+                       verification_status='not_checked', evidence=[{'revision':'A','observation':'unauthorized read'}],
+                       acceptance_cases=[{'case':'unauthorized denied'}, {'case':'owner allowed'}], history=[])
+        triage=copy.deepcopy(review)
+        triage.update(assessment_id='triage-1',stage='triage',input_refs=['review-1'])
+        triage['findings'][0]['aliases']=[{'origin_assessment_id':'scanner-1','finding_id':'S2'}]
+        triage['raw_results']=[{'run':0,'result':0,'disposition':'confirmed'},
+            {'run':0,'result':1,'disposition':'confirmed','duplicate_of':{'origin_assessment_id':'review-1','finding_id':'F-1'}},
+            {'run':0,'result':2,'disposition':'hypothesis'}]
+        triage['raw_counts']={'confirmed':2,'hypothesis':1,'disproved':0,'out_of_scope':0,'unprocessed':0}
+        development=copy.deepcopy(triage)
+        development.update(assessment_id='dev-1',stage='development',target={'revision':'candidate-B','dirty':True},input_refs=['triage-1'])
+        development['findings'][0]['implementation_state']='candidate'
+        development['findings'][0]['history'].append({'stage':'development','revision':'candidate-B'})
+        verification=copy.deepcopy(development)
+        verification.update(assessment_id='verify-1',stage='verification',input_refs=['dev-1'])
+        verification['findings'][0]['verification_status']='partially_fixed'
+        verification['findings'][0]['evidence'].append({'revision':'candidate-B','observation':'export bypass remains'})
+        for stage in (review,triage,development,verification):
+            self.assertEqual(handoff.validate(stage),[])
+            self.assertEqual((stage['findings'][0]['origin_assessment_id'],stage['findings'][0]['finding_id']),('review-1','F-1'))
+            self.assertEqual(stage['findings'][0]['assessment_status'],'confirmed')
+            self.assertEqual(stage['findings'][0]['evidence'][0]['revision'],'A')
+        self.assertEqual(verification['findings'][0]['implementation_state'],'candidate')
+        self.assertEqual(verification['findings'][0]['verification_status'],'partially_fixed')
+        self.assertEqual(len(verification['raw_results']),3)
+        self.assertEqual(verification['findings'][0]['aliases'][0]['finding_id'],'S2')
+
     def test_preserves_independent_statuses(self):
         data=record();before=copy.deepcopy(data)
         self.assertEqual(handoff.validate(data),[]);self.assertEqual(data,before)

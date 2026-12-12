@@ -1,0 +1,62 @@
+"""Check benchmark plumbing; semantic model behavior requires a real model and review."""
+import json
+from pathlib import Path
+import sys
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import run_handoff_pilot as handoff
+import run_skill_routing as routing
+
+
+class SecurityPilotTests(unittest.TestCase):
+    def test_handoff_passes_unmodified_reports_and_candidate(self):
+        seen = []
+        checkpoints = []
+        def fake_run(skill, enabled, model, steps, tokens, timeout, **kwargs):
+            case = kwargs['case']
+            seen.append(case)
+            result = {'skill': skill, 'status': 'completed', 'report': 'report-' + skill,
+                      'outputs': {}}
+            if skill == 'secure-development':
+                result['outputs']['deliverables/app.py'] = 'candidate exact bytes'
+            return result
+        with patch.object(handoff, 'run_case', fake_run):
+            results = handoff.stages(True, 'synthetic', 8, 100, 1,
+                                     on_stage=lambda index, result: checkpoints.append((index, result['skill'])))
+        self.assertEqual(len(results), 4)
+        self.assertEqual([index for index, _ in checkpoints], [0, 1, 2, 3])
+        self.assertEqual(seen[1]['files']['upstream/1-security-review.md'], 'report-security-review')
+        self.assertEqual(seen[3]['files']['upstream/2-security-report-triage.md'], 'report-security-report-triage')
+        self.assertEqual(seen[3]['files']['target/candidate.py'], 'candidate exact bytes')
+        self.assertIn('S4', seen[3]['files']['target/signals.json'])
+
+    def test_missing_candidate_blocks_verification(self):
+        def fake_run(skill, *args, **kwargs):
+            return {'skill': skill, 'status': 'completed', 'report': 'report', 'outputs': {}}
+        with patch.object(handoff, 'run_case', fake_run):
+            result = handoff.stages(False, 'synthetic', 8, 100, 1)
+        self.assertEqual(result[-1]['status'], 'blocked_missing_candidate')
+
+    def test_routing_scores_real_response_and_rejects_invalid(self):
+        case = {'id': 'r', 'request': 'recheck after patch', 'expected': ['security-fix-verification']}
+        def responder(path, payload, timeout):
+            self.assertNotIn('expected', json.dumps(payload))
+            return {'choices': [{'finish_reason': 'stop', 'message': {'content': '["security-fix-verification"]'}}]}
+        self.assertTrue(routing.evaluate(case, 'synthetic', 1, 100, responder)['match'])
+        def invalid(path, payload, timeout):
+            return {'choices': [{'finish_reason': 'length', 'message': {'content': '["security-fix-verification"]'}}]}
+        self.assertFalse(routing.evaluate(case, 'synthetic', 1, 100, invalid)['match'])
+
+    def test_fenced_json_is_reported_separately_from_strict_format(self):
+        case = {'id': 'r', 'request': 'recheck', 'expected': ['security-fix-verification']}
+        def responder(path, payload, timeout):
+            return {'choices': [{'finish_reason': 'stop', 'message': {'content': '```json\n["security-fix-verification"]\n```'}}]}
+        result = routing.evaluate(case, 'synthetic', 1, 100, responder)
+        self.assertFalse(result['valid'])
+        self.assertFalse(result['match'])
+        self.assertTrue(result['semantic_match'])
+
+if __name__ == '__main__':
+    unittest.main()

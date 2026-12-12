@@ -21,6 +21,7 @@ from .catalog import canonical, digest
 from .comparison import compare_runs
 from .connections import ConnectionProfile
 from .effective_state import blocks
+from .evaluation import context_only
 from .exporting import ExportInput, ProposalPreviewInput, export_bundle, preview_proposal
 from .i18n import translate
 from .llm import LLMAdapter
@@ -28,6 +29,7 @@ from .pipeline import PipelineRunner
 from .pipeline_config import rendered
 from .preflight import current_algorithm_hashes, prepare
 from .retrieval import ContextIndex
+from .review_partition import partition_blocks
 from .review_reporting import ReportExportInput, export_report, review_report
 from .run_contracts import RunInput
 from .runs import RunConflict, RunRepository
@@ -214,12 +216,35 @@ def install(app, db, project_exists, data_dir, secrets, adapter_factory=None):
                 ),
                 [{"reason": str(exc)}],
             )
+        estimate = None
+        if body.mode == "review_documents":
+            batch = body.limits.batch_size
+            p3_calls = sum(
+                (len([p for p in record["applicability"]["predicates"]
+                      if p["id"] not in record.get("policy_scope", {}).get("authoring_unknown_predicate_ids", [])]) + batch - 1) // batch
+                for record in records if not context_only(record)
+            )
+            selected_blocks = [block for doc in manifest["documents"]
+                               for block in blocks(doc["id"], store.document(project_id, doc["id"])[2])]
+            content_bytes = sum(len(block.text.encode("utf-8")) for block in selected_blocks)
+            context_limits = {stage: min(12000, manifest["connections"][stage]["content"]["context_budget"] // 4)
+                              for stage in ("P3", "P5")}
+            partitions = {stage: partition_blocks(selected_blocks, limit) for stage, limit in context_limits.items()}
+            counts = {stage: len(value) if value is not None else None for stage, value in partitions.items()}
+            p3_estimate = 0 if counts["P3"] is None else p3_calls * (counts["P3"] + 1 if counts["P3"] > 1 else 1)
+            estimate = {"p3_fresh_calls": p3_estimate, "p3_exceeds_stage_limit": p3_estimate > body.limits.stage_max_requests,
+                        "p3_exceeds_total_limit": p3_estimate > body.limits.max_requests,
+                        "document_blocks": len(selected_blocks), "document_bytes": content_bytes,
+                        "context_limits_bytes": context_limits,
+                        "document_exceeds_context": any(content_bytes > limit for limit in context_limits.values()),
+                        "partition_counts": counts, "unpartitionable_block": any(value is None for value in partitions.values())}
         return {
             "plan_sha256": digest(manifest),
             "destinations": manifest["destinations"],
             "documents": manifest["documents"],
             "catalogs": manifest["catalogs"],
             "active_requirements": len(records),
+            "review_estimate": estimate,
             "limits": manifest["limits"],
             "first_payload_preview": first_payload(manifest, store),
             "future_payloads": translate(

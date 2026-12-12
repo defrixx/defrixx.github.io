@@ -3,7 +3,6 @@ import { connectionField } from "./connections.js";
 import { checkedList } from "./runs.js";
 import {
   filePicker,
-  csrf,
   projectId,
   projects,
   setProject,
@@ -126,7 +125,6 @@ async function renderSettings(content, isCurrent) {
             headers: {
               "X-UI-Language": getLanguage(),
               "Content-Type": "application/json",
-              "X-CSRF-Token": csrf,
             },
             body: JSON.stringify({
               ...selection,

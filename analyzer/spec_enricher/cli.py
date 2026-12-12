@@ -15,8 +15,6 @@ def main():
         "command",
         choices=[
             "serve",
-            "session-bootstrap",
-            "bootstrap-url",
             "healthcheck",
             "backup",
             "restore",
@@ -61,12 +59,7 @@ def main():
             raise SystemExit("Lifecycle operation rejected: " + str(exc)) from None
         print(json.dumps(result, ensure_ascii=False))
         return
-    if args.command in {"session-bootstrap", "bootstrap-url"}:
-        from .security import create_bootstrap
-
-        token = create_bootstrap(active_data(data_dir))
-        print(origin.rstrip("/") + "/#bootstrap=" + token)
-    elif args.command == "healthcheck":
+    if args.command == "healthcheck":
         import json
         import urllib.request
 
@@ -84,11 +77,6 @@ def main():
         if host == "0.0.0.0" and not Path("/.dockerenv").exists():
             parser.error(translate("Нативный запуск разрешён только на loopback"))
         app = create_app(data_dir, origin)
-        print(
-            translate(
-                "Для локального входа: python -m spec_enricher.cli bootstrap-url (в контейнере: docker compose exec app …)."
-            )
-        )
         uvicorn.run(
             app,
             host=host,

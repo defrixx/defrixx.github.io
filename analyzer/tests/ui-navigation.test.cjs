@@ -14,13 +14,17 @@ let delayedConnection = null;
 const calls=[],errors=[];page.on('pageerror',e=>errors.push(e.message));
 await page.route('**/*',async route=>{const u=new URL(route.request().url());if(u.origin!==origin)return route.abort();if(!u.pathname.startsWith('/api/'))return route.continue();calls.push(u.pathname);assert.equal(route.request().method(),'GET');const path=u.pathname;let data=[];
 if(delayedConnection && path.endsWith('/connections')) { const pending=delayedConnection; delayedConnection=null; pending.started(); await pending.wait; }
-if(path.endsWith('/session'))data={csrf_token:'fixture'};
-else if(path==='/api/v1/projects')data=[{id:'fixture',name:'Navigation test',description:'Synthetic only'}];
+if(path==='/api/v1/projects')data=[{id:'fixture',name:'Navigation test',description:'Synthetic only'}];
 else if(path.endsWith('/operator/network-policy'))data={allow_external_egress:false};
 else if(path.endsWith('/pipeline-defaults')||path.endsWith('/source-defaults'))data={};
 else if(path.endsWith('/builtin/visibility'))data={visible:true};
 await route.fulfill({json:data});});
-await page.goto(origin);await page.locator('#project').selectOption('fixture');
+await page.goto(origin);await page.getByRole('heading',{name:'Create a product',exact:true}).waitFor();
+for(const name of ['documents','catalogs','analysis']) assert.equal(await page.locator(`[data-primary="${name}"]`).isDisabled(),true);
+assert.equal(await page.locator('[data-primary="preferences"]').isEnabled(),true);
+const disabledNav=page.locator('[data-primary="documents"]');const disabledShadow=await disabledNav.evaluate(node=>getComputedStyle(node).boxShadow);const disabledBox=await disabledNav.boundingBox();await page.mouse.move(disabledBox.x+10,disabledBox.y+10);await page.mouse.down();assert.equal(await disabledNav.evaluate(node=>getComputedStyle(node).boxShadow),disabledShadow);await page.mouse.up();await page.getByRole('heading',{name:'Create a product',exact:true}).waitFor();
+await page.locator('#project').selectOption('fixture');
+for(const name of ['documents','catalogs','analysis']) assert.equal(await page.locator(`[data-primary="${name}"]`).isEnabled(),true);
 assert.deepEqual(await page.locator('nav > button').allTextContents(),['Documentation','Requirements','Analysis','Settings']);
 await page.locator('[data-primary="preferences"]').click();assert.equal(await page.locator('.settings-group').count(),4);assert.equal(await page.locator('.settings-group[open]').count(),0);assert.equal(calls.filter(x=>x.endsWith('/connections')).length,0);
 const model=page.locator('.settings-group').filter({has:page.locator('summary',{hasText:'Model connections'})});
@@ -51,6 +55,8 @@ assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWid
 assert.ok(await page.locator('[data-primary=preferences]').evaluate(node=>node.getBoundingClientRect().right<=innerWidth));
 // System group remains available with no product; model group only gives prompt.
 await page.evaluate(()=>{sessionStorage.removeItem('sdd-project');sessionStorage.setItem('sdd-view','settings')});await page.reload();await page.getByRole('heading',{name:'Перенос настроек и данные',exact:true}).waitFor();
+for(const name of ['documents','catalogs','analysis']) assert.equal(await page.locator(`[data-primary="${name}"]`).isDisabled(),true);
+assert.equal(await page.locator('[data-primary="preferences"]').isEnabled(),true);
 await page.evaluate(()=>sessionStorage.setItem('sdd-view','connections'));await page.reload();await page.getByText('Выберите или создайте продукт вверху страницы для настройки этого раздела.',{exact:true}).waitFor();
 // Synthetic full-workflow UI checks. All writes below are fulfilled in memory, never sent to a backend.
 let uploadedDocs=[],enabledCatalogs=[],uploadRelease,uploadStarted;
@@ -58,10 +64,9 @@ const firstUpload=new Promise(resolve=>uploadStarted=resolve), uploadGate=new Pr
 let uploadCount=0, preflightRequest;
 const fixtureCatalog={id:'cat',catalog_id:'synthetic',version:'1',records:1,enabled:true};
 const fixtureRun={id:'run',status:'partial',created_at:'2026-11-09',stages:[],error_code:null};
-const fixtureReport={matrix:Array.from({length:64},(_,i)=>({requirement_id:`REQ-${i}`,assessment:{assessment:'unknown',applicability:'unknown',reason:'Synthetic evidence pending'}})),findings:[],unknown_requirements:64,incomplete:true,review_revision:0,questions:[],scope_confirmations:Array.from({length:12},(_,i)=>({requirement_id:`REQ-${i}`,reason:'review_scope_exclusion_requires_confirmation',question:`Scope ${i}`,facts:[{predicate_id:'p',predicate_text:'Synthetic condition?',value:false}]}))};
+const fixtureReport={documents:[],matrix:Array.from({length:64},(_,i)=>({requirement_id:`REQ-${i}`,...(i===1?{title:'Access control',domain:'API',statement:'Check tenant permissions',evidence:[{document_name:'design.md',quote:'Synthetic quotation'}]}:{}),assessment:{assessment:'unknown',applicability:'unknown',reason:'Synthetic evidence pending'}})),findings:[{id:'finding-1',requirement_id:'REQ-1',requirement_title:'Access control',assessment:'unknown',evidence_refs:[{document_name:'design.md',quote:'Synthetic quotation'}]}],partition_coverage:[{requirement_id:'REQ-1',stage:'P3',chunks:3,covered_blocks:42,merge:'completed'}],unknown_requirements:64,incomplete:true,review_revision:0,questions:[],scope_confirmations:Array.from({length:12},(_,i)=>({requirement_id:`REQ-${i}`,reason:'review_scope_exclusion_requires_confirmation',question:`Scope ${i}`,facts:[{predicate_id:'p',predicate_text:'Synthetic condition?',value:false}]}))};
 await page.route('**/api/v1/**',async route=>{const req=route.request(),u=new URL(req.url()),p=u.pathname;let data=[];
-if(p.endsWith('/session'))data={csrf_token:'fixture'};
-else if(p==='/api/v1/projects')data=[{id:'fixture',name:'Synthetic workflow'}];
+if(p==='/api/v1/projects')data=[{id:'fixture',name:'Synthetic workflow'}];
 else if(p.endsWith('/documents') && req.method()==='POST') { uploadCount++;if(uploadCount===1){uploadStarted();await uploadGate;}assert.equal(u.searchParams.get('role'),'master_spec');data={id:`doc${uploadCount}`,name:u.searchParams.get('filename'),role:'master_spec',sha256:'a'.repeat(64),size:req.postDataBuffer().length,active:true};uploadedDocs.push(data); }
 else if(p.endsWith('/documents'))data=uploadedDocs;
 else if(p.endsWith('/catalogs'))data=enabledCatalogs;
@@ -70,7 +75,7 @@ else if(p.endsWith('/builtin-catalog') && req.method()==='POST'){enabledCatalogs
 else if(p==='/api/v1/builtin-catalog/coverage')data={domains:[]};
 else if(p.endsWith('/builtin/visibility'))data={hidden:false};
 else if(p.endsWith('/connections'))data=[{id:'model',revision:1,content:{kind:'llm',enabled:true,name:'Synthetic disconnected model'}}];
-else if(p.endsWith('/runs/preflight')){preflightRequest=req.postDataJSON();data={active_requirements:1,plan_sha256:'plan',destinations:[],future_payloads:'Synthetic only',first_payload_preview:{}};}
+else if(p.endsWith('/runs/preflight')){preflightRequest=req.postDataJSON();data={active_requirements:1,plan_sha256:'plan',destinations:[],future_payloads:'Synthetic only',first_payload_preview:{},review_estimate:{p3_fresh_calls:4,document_exceeds_context:true,partition_counts:{P3:3,P5:3},unpartitionable_block:false}};}
 else if(p.endsWith('/runs'))data=[fixtureRun,{...fixtureRun,id:'oldrun'}];
 else if(p.endsWith('/runs/run'))data=fixtureRun;
 else if(p.endsWith('/manifest'))data={request:{mode:'review_documents',review_document_ids:['doc1','doc2'],catalog_ids:['cat'],connection:{id:'model',revision:1}}};
@@ -82,9 +87,11 @@ await page.locator('#document-files').setInputFiles([{name:'first.md',mimeType:'
 await page.getByRole('button',{name:'Upload documents',exact:true}).click();await firstUpload;assert.equal(await page.locator('#upload-role').isDisabled(),true);assert.equal(await page.locator('#document-files').isDisabled(),true);uploadRelease();await page.getByRole('heading',{name:'second.md',exact:true}).waitFor();assert.equal(uploadedDocs.length,2);
 await page.getByRole('button',{name:'Continue: add requirements',exact:true}).click();await page.getByRole('button',{name:'Add all built-in requirements',exact:true}).waitFor();assert.equal(await page.evaluate(()=>document.activeElement.id),'main');
 await page.getByRole('button',{name:'Add all built-in requirements',exact:true}).click();await page.getByRole('button',{name:'Built-in requirements added',exact:true}).waitFor();
-await page.locator('[data-primary="analysis"]').click();await page.getByRole('button',{name:'New review',exact:true}).click();await page.getByRole('button',{name:'Check readiness and review data access',exact:true}).click();await page.getByRole('button',{name:'Start document review',exact:true}).waitFor();assert.deepEqual(preflightRequest.review_document_ids,['doc1','doc2']);assert.deepEqual(preflightRequest.catalog_ids,['cat']);
+await page.locator('[data-primary="analysis"]').click();await page.getByRole('button',{name:'New review',exact:true}).click();await page.getByRole('button',{name:'Check readiness and review data access',exact:true}).click();await page.getByRole('button',{name:'Start document review',exact:true}).waitFor();assert.ok(await page.getByText('Large documents will be scanned in parts',{exact:false}).isVisible());assert.deepEqual(preflightRequest.review_document_ids,['doc1','doc2']);assert.deepEqual(preflightRequest.catalog_ids,['cat']);
 await page.locator('input[type=checkbox]').first().uncheck();assert.equal(await page.getByRole('button',{name:'Start document review',exact:true,includeHidden:true}).isDisabled(),true);
 await page.getByRole('button',{name:'History and results',exact:true}).click();await page.getByText('Optional: compare previous runs',{exact:true}).waitFor();assert.equal(await page.locator('details').first().getAttribute('open'),null);await page.getByRole('button',{name:'Open results',exact:true}).first().click();await page.getByRole('heading',{name:'Document review report',exact:true}).waitFor();
+assert.ok(await page.getByText('Document-part coverage',{exact:true}).isVisible());
+const reportSearch=page.getByRole('searchbox',{name:'Search requirements, findings and source names'});await reportSearch.fill('design.md');assert.equal(await page.locator('summary').filter({hasText:'Access control · Unknown'}).count(),1);assert.equal(await page.getByRole('heading',{name:'Access control',exact:true}).count(),1);await reportSearch.fill('no such source');assert.equal(await page.getByText('No matching requirements.',{exact:true}).count(),1);assert.equal(await page.getByRole('heading',{name:'Access control',exact:true}).count(),0);await reportSearch.fill('');
 assert.ok(await page.evaluate(()=>document.documentElement.scrollHeight>innerHeight*4));assert.equal(await page.locator('#back-to-top').isVisible(),false);
 await page.getByRole('button',{name:'Next',exact:true}).click();assert.equal(await page.getByRole('button',{name:'Next',exact:true}).isDisabled(),true);await page.getByRole('button',{name:'Previous',exact:true}).click();assert.equal(await page.getByRole('button',{name:'Previous',exact:true}).isDisabled(),true);
 const summary=page.locator('summary').filter({hasText:'REQ-0 · Unknown'}).first();await summary.focus();await page.keyboard.press('Enter');assert.equal(await summary.locator('..').getAttribute('open'),'');await page.keyboard.press('Space');assert.equal(await summary.locator('..').getAttribute('open'),null);

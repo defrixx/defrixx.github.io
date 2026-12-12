@@ -81,6 +81,36 @@ class ReviewReportTests(unittest.TestCase):
                           self.root / "exports", validate_content=reject)
         self.assertEqual(self.store.connection.execute("SELECT count(*) FROM exports").fetchone()[0], 1)
 
+    def test_report_uses_pinned_requirement_and_locates_quotes(self):
+        from spec_enricher.effective_state import blocks
+        from dataclasses import asdict
+
+        content = b"# Design\n\nFirst line\nQuoted line\n"
+        doc_id = self.store.add_document(self.project, "design.md", "baseline", content)
+        doc = blocks(doc_id, content)[1]
+        self.manifest["documents"] = [{"id": doc_id, "name": "design.md", "role": "review", "sha256": "d" * 64}]
+        # Create a run with the manifest to ensure report metadata stays pinned.
+        self.repo.set_status(self.project, self.run, "succeeded")
+        self.run, _ = self.repo.create(self.project, "pinned-review", {}, self.manifest)
+        self.repo.add_artifact(self.project, self.run, "catalog.snapshot", canonical({"requirements": [
+            {"id": "R1", "title": "Access control", "statement": "Check each request", "domain": "API"}
+        ]}), {})
+        self.repo.add_artifact(self.project, self.run, "stage.P2.output", canonical({"proposed_blocks": [asdict(doc)]}), {})
+        ref = {"block_id": doc.id, "quote": "Quoted line"}
+        self.repo.add_artifact(self.project, self.run, "stage.P6.output", canonical({"matrix": [
+            {"requirement_id": "R1", "version": "1", "document": {"assessment": "contradicted_by_spec",
+             "clause_assessments": {"one": {"explanation": "The design conflicts", "evidence": [ref]}}}}
+        ], "findings": [{"id": "f1", "requirement_id": "R1", "assessment": "contradicted_by_spec",
+                         "evidence_refs": [ref]}], "questions": []}), {})
+        report = review_report(self.repo, self.project, self.run)
+        self.assertEqual(report["matrix"][0]["title"], "Access control")
+        self.assertEqual(report["findings"][0]["evidence_refs"][0]["document_name"], "design.md")
+        self.assertEqual(report["findings"][0]["evidence_refs"][0]["start_line"], 4)
+        from spec_enricher.review_reporting import report_markdown
+        markdown = report_markdown(report).decode()
+        for expected in ("Access control", "Check each request", "design.md:4", "Quoted line", "The design conflicts"):
+            self.assertIn(expected, markdown)
+
     def test_export_detects_review_change_during_generation(self):
         self.ready()
         def change_revision(_):
@@ -92,7 +122,7 @@ class ReviewReportTests(unittest.TestCase):
                           self.root / "exports", validate_content=change_revision)
         self.assertEqual(self.store.connection.execute("SELECT count(*) FROM exports").fetchone()[0], 0)
 
-    def test_authenticated_api_report_download_and_project_isolation(self):
+    def test_api_report_download_and_project_isolation(self):
         # A separate installation gives the API the canonical database filename.
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -100,9 +130,6 @@ class ReviewReportTests(unittest.TestCase):
             app = create_app(root, origin)
             with TestClient(app, base_url=origin) as client:
                 headers = {"Origin": origin}
-                login = client.post("/api/v1/session/bootstrap",
-                                    json={"token": (root / "bootstrap.token").read_text()}, headers=headers)
-                headers["X-CSRF-Token"] = login.json()["csrf_token"]
                 store = Store(root / "app.sqlite3")
                 try:
                     project, other = store.create_project("One"), store.create_project("Two")
