@@ -2,7 +2,7 @@
 
 <!-- hub:review-breadcrumb -->
 
-Synthetic learning case, version 0.2. The project is fictional and the review compares design options: no real service received these repairs and no tests were executed here. Tables describe expected observations, not a passing test report.
+In this fictional example, version 0.2, a design review turns architectural risks into proposed controls and a verification plan. The checks describe expected outcomes, not results from a running service.
 
 ## Scope and inputs
 
