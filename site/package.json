@@ -28,6 +28,6 @@
     "@expressive-code/core": {
       "postcss-nested": "8.0.1"
     },
-    "vite": "8.3.3"
+    "vite": "8.3.7"
   }
 }
