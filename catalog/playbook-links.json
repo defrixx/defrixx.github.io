@@ -110,8 +110,8 @@
       "pinned_path": "analyzer/sources/content/platform-security/kubernetes/cluster-security-review/playbook.ru.md",
       "playbook_path": "content/platform-security/kubernetes/cluster-security-review/playbook.ru.md",
       "pinned_sha256": "bf687ac33f74650fa120cc6001c72d5a9668e40a0327558b16f06dea7c47a0f2",
-      "current_sha256": "bf687ac33f74650fa120cc6001c72d5a9668e40a0327558b16f06dea7c47a0f2",
-      "status": "same"
+      "current_sha256": "8873490237193f99d413042470f2afd66d7b2fa020836a62b3e3060195f61dc4",
+      "status": "changed"
     },
     {
       "source_id": "15-container-escape-capability-abuse",
@@ -198,8 +198,8 @@
       "pinned_path": "analyzer/sources/content/supply-chain/container-image-security/playbook.ru.md",
       "playbook_path": "content/supply-chain/container-image-security/playbook.ru.md",
       "pinned_sha256": "e51ac0cc8b5990ca6e1bed64b05c723a60434f3b39da23797d43acb7c9d7065a",
-      "current_sha256": "e51ac0cc8b5990ca6e1bed64b05c723a60434f3b39da23797d43acb7c9d7065a",
-      "status": "same"
+      "current_sha256": "952e7167d55b1f9c901fcbd81db134802788cbab7f82dc672dd9f14c5198037d",
+      "status": "changed"
     },
     {
       "source_id": "26-slsa-provenance",
