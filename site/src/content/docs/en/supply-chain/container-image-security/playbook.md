@@ -203,6 +203,8 @@ Vulnerability policy:
 - Unfixed vulnerabilities are not automatically acceptable. Review exploitability, package reachability, runtime exposure, mitigations, and vendor status.
 - Base image vulnerabilities need an owner. Shared base images require a faster rebuild path because many services inherit their risk.
 
+**Rescanning published images:** Match registry inventory against the immutable digests and platforms in live deployments and approved rollback candidates. Enable continuous reassessment as vulnerability intelligence changes, or run a recurring scan independent of builds. Include older digests still in scope; if registry scanning stops after a retention window, cover those digests separately. Route new findings to the service owner under the existing vulnerability process. Verify on an unchanged digest: evidence should show the platform, scan time and database revision or assessment timestamp, and a new applicable finding reaching the owner without a rebuild.
+
 Verification:
 - Evidence includes scanner version/config, vulnerability result, ignored findings with justification, signature identity, provenance predicate, builder identity, SBOM location, and deploy gate decision.
 - Signature verification evidence includes the verified image digest, certificate identity or key identity, OIDC issuer where applicable, transparency log or bundle verification status where used, and the policy rule that matched.
