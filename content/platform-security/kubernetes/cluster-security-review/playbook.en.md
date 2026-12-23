@@ -284,6 +284,15 @@ kubectl auth can-i create referencegrant --as=<subject> -n <target-ns>
 
 ---
 
+### 3.9 Recovery of cluster state
+
+**What to verify:**
+- For self-managed control planes, maintain protected etcd snapshots and rehearse restoring one in an isolated environment. Verify that the API server and controllers reconcile, critical policies and objects are present, and workloads can recover their separately backed-up data and volumes. Include access to decryption keys in the recovery plan without storing them with the snapshots.
+- For managed clusters, record what the provider restores and what the team must recreate or restore: cluster configuration, access and admission policies, workload objects, volumes, and external dependencies. Rehearse the team's part in a separate cluster using the agreed recovery path.
+- Record the recovery scope, backup or configuration revision, elapsed recovery time, data-loss window, and failed checks. Compare observed recovery time and data loss with the agreed RTO and RPO, and assign an owner to unresolved gaps.
+
+---
+
 ## 4. Minimum Policy Gates for Live Environments
 
 The minimum gatekeeping baseline must include:

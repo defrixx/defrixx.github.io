@@ -43,7 +43,7 @@ jobs:
         uses: withastro/action@3eafd002e65cc31b4f0eae0bb05450d521562247 # v6
         with:
           path: site
-          node-version: 22.23.2
+          node-version: 22.23.4
           package-manager: npm@10.9.8
 
       - name: Validate generated links and anchors
