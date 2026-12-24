@@ -14,7 +14,7 @@ Select a task with `--skill security-review`; select `--mode with`, `without` or
 
 ### Expanded security behavior corpus
 
-The [security cases](fixtures/security-behavior-cases.json) cover changed callers of unchanged sinks, legacy findings, missing base revisions, committed effects after a lost response, redirects, unavailable source, instructions embedded in a repository, deny-all repairs, remaining bypasses and unapplied candidates. Each case contains a private evaluator rubric: the runner sends only its task and files to the model. Select individual cases or run the entire corpus:
+The [security cases](fixtures/security-behavior-cases.json) cover changed callers of unchanged sinks, legacy findings, missing base revisions, committed effects after a lost response, redirects, unavailable source, instructions embedded in a repository, deny-all repairs, remaining bypasses and unapplied candidates. Additional scenarios cover GraphQL resolver authorization, WebSocket revocation, HTTP intermediary ambiguity, JavaScript prototype mutation, SAML, WebAuthn, and gRPC cancellation/retry. Each case contains a private evaluator rubric: the runner sends only its task and files to the model. Select individual cases or run the entire corpus:
 
 ```sh
 python3 evals/run_model_pilot.py --model "$MODEL_ID" --security-corpus \
@@ -45,6 +45,8 @@ python3 evals/run_skill_routing.py --model "$MODEL_ID" --repetitions 2 \
 ```
 
 This is a description-based routing proxy, not a test of an agent host's actual skill selection. The expected skill order is evaluator-only; the script records the raw response, strict JSON compliance and exact-match result. A single Markdown-fenced JSON array is also assessed separately for semantic selection; it remains a strict-format failure. Test actual host routing separately when that host is available.
+
+The command exits successfully only when every response is complete, follows the strict JSON format, and selects the expected skills in order. A valid JSON response with an incorrect selection also causes a nonzero exit; the separate semantic result remains available for analysis.
 
 ### Assess paired results
 

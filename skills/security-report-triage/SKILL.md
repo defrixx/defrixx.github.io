@@ -33,3 +33,5 @@ Before delivery, distinguish content identity from historical provenance: matchi
 For a combined workflow, carry the report template's action ledger forward using the original finding IDs. Keep historical assessments and evidence; update implementation and verification states separately. Summarize unresolved items first. A standalone use requires no sibling skill or shared repository file.
 
 For dependency and image results, use the [artifact applicability chain](references/artifact-applicability.md) to separate advisory matching, resolved identity, build inclusion, delivered inventory and vulnerable functionality. Unknown links retain concrete investigation actions; they do not turn into disproved signals.
+
+For a supplied signal involving GraphQL, WebSocket, HTTP intermediaries, JavaScript object mutation, SAML/WebAuthn or gRPC, select the relevant [protocol and runtime triage checks](references/protocol-runtime-triage.md). Follow paths needed to assess that signal; do not turn triage into an unrelated discovery review.

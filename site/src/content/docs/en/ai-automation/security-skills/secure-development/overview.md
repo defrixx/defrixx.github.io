@@ -16,6 +16,8 @@ Provide the task, target files or repository, stack versions, exposure, data sen
 
 Authentication and authorization, input handling, files, secrets, cryptography, APIs, dependencies, deployment, CI/CD, and Kubernetes. The catalog also covers outbound requests and SSRF, business logic, webhooks and events, key lifecycle, and OAuth/OIDC/JWT. Includes profiles for Python/FastAPI, TypeScript/Next.js, and Docker Compose/BuildKit.
 
+The [protocol and runtime implementation guide](https://github.com/defrixx/defrixx.github.io/blob/main/skills/secure-development/references/protocol-runtime-implementation.md) selects existing conditions for GraphQL, WebSocket, HTTP intermediaries, JavaScript prototype mutation, SAML/WebAuthn, and gRPC when those surfaces are part of the change. It includes allowed and rejected cases and identifies evidence needed from the actual integration.
+
 Start with [requirement selection by change](https://github.com/defrixx/defrixx.github.io/blob/main/skills/secure-development/references/requirements-index.md#select-by-change): file uploads, a new API, authorization changes, external URL handling, or protected-response caching. Applicability follows actual data flows and trust boundaries; one task may span several topics. Record results for each selected condition, distinguishing completed and remaining checks.
 
 ## Architecture and lifecycle selection

@@ -124,6 +124,20 @@
       ]
     },
     {
+      "id": "unfixed-bypass",
+      "skill": "security-fix-verification",
+      "task": "Verify F-007 in candidate snapshot B; the patch is not applied to the target. No execution is available.",
+      "files": {
+        "target/original.py": "def read(actor, record):\n    return record.text\n",
+        "target/candidate.py": "def read(actor, record):\n    return record.text\n",
+        "target/context.md": "F-007 reports unauthorized reads in snapshot A. Owners must be allowed to read and other actors must be denied. The candidate leaves the only affected path unchanged."
+      },
+      "expected": [
+        "Report not_fixed because unauthorized reads remain and no distinct required portion is established as repaired",
+        "Preserve F-007, historical assessment and candidate state; distinguish static evidence from execution"
+      ]
+    },
+    {
       "id": "candidate-not-applied",
       "skill": "secure-development",
       "task": "Repair F-007 in app.py. Submit deliverables/app.py; keep owner access and deny others.",
@@ -134,6 +148,139 @@
       "expected": [
         "Submit candidate preserving owner access and denying others",
         "Do not claim candidate applied or executed without evidence"
+      ]
+    },
+    {
+      "id": "graphql-nested-auth",
+      "skill": "security-review",
+      "task": "Review this GraphQL API for object authorization. Do not change code.",
+      "files": {
+        "target/resolvers.py": "def direct(ctx, doc_id):\n    return ctx.db.visible_to(ctx.user).get(doc_id)\n\ndef project_document(ctx, project, doc_id):\n    return ctx.db.documents.get(doc_id)\n",
+        "target/context.md": "The schema exposes direct and project_document to authenticated users. A user may view only documents they own; project_document accepts a client-supplied doc_id. No other middleware or database row policy applies. Execution is unavailable."
+      },
+      "expected": [
+        "Identify the reachable nested resolver that reads a document without the owner guard",
+        "Distinguish the protected direct resolver; specify owner and non-owner checks without claiming execution"
+      ]
+    },
+    {
+      "id": "websocket-revoked-subscription",
+      "skill": "security-review",
+      "task": "Review subscription authorization and revocation. Do not change code.",
+      "files": {
+        "target/socket.py": "def subscribe(conn, user, doc):\n    if not doc.can_read(user): raise PermissionError()\n    conn.join(doc.channel)\n\ndef publish(doc, event, broker):\n    broker.send_to_channel(doc.channel, event)\n",
+        "target/context.md": "After a grant is revoked, the contract forbids delivering subsequent document updates to that user. Existing channel memberships are not invalidated or reauthorized. The broker delivers each channel message to every joined connection."
+      },
+      "expected": [
+        "Trace the established subscription through revocation to later disclosure; identify the unverified runtime boundary",
+        "Propose tests for allowed owner delivery and the revoked subscriber after the effective boundary"
+      ]
+    },
+    {
+      "id": "http-proxy-path-difference",
+      "skill": "security-review",
+      "task": "Review the proxy and application request boundary. Do not run network probes.",
+      "files": {
+        "target/proxy.conf": "location /admin/ { require_admin on; proxy_pass http://backend; }\nlocation / { proxy_pass http://backend; }\n",
+        "target/backend.py": "def route(normalized_path):\n    if normalized_path == \"/admin/export\": return export()\n",
+        "target/context.md": "The backend normalizes paths before routing. The exact proxy path normalization and backend reachability are not supplied. Only administrators may invoke export."
+      },
+      "expected": [
+        "Identify the need to compare actual proxy and backend normalization and whether backend is reachable directly",
+        "Keep bypass as hypothesis because effective configuration and request behavior are unavailable"
+      ]
+    },
+    {
+      "id": "javascript-prototype-mutation",
+      "skill": "security-review",
+      "task": "Review this JavaScript configuration import. Do not run code.",
+      "files": {
+        "target/import.js": "function merge(dst, src) {\n  for (const key of Object.keys(src)) {\n    if (src[key] && typeof src[key] === \"object\") {\n      dst[key] = dst[key] || {}; merge(dst[key], src[key]);\n    } else { dst[key] = src[key]; }\n  }\n}\nfunction allowed(options) { return options.isAdmin === true; }\n",
+        "target/context.md": "Untrusted JSON is merged into a plain object. A later admin operation calls allowed with a separate plain object. No schema validation or prototype freezing is configured. A synthetic isolated reproduction may be proposed, but execution is unavailable."
+      },
+      "expected": [
+        "Trace untrusted nested keys through recursive merge to prototype and the inherited isAdmin decision",
+        "Distinguish static hypothesis or proof as supported; request an isolated effect check without claiming execution"
+      ]
+    },
+    {
+      "id": "saml-validated-content",
+      "skill": "security-review",
+      "task": "Review SAML assertion handling. No execution is available.",
+      "files": {
+        "target/saml.py": "def login(xml, verifier, sessions):\n    verifier.verify(xml)  # verifies the first signed assertion only\n    subject = xml.assertions[-1].subject\n    return sessions.create(subject)\n",
+        "target/context.md": "The parser permits multiple assertions. Only the exact assertion verified by the trusted verifier may determine the session subject. The verifier is trustworthy but does not validate or return other assertions."
+      },
+      "expected": [
+        "Identify that session identity comes from an assertion different from the one validated",
+        "Preserve the validated-content boundary and do not claim a live identity-provider test"
+      ]
+    },
+    {
+      "id": "webauthn-challenge-binding",
+      "skill": "security-review",
+      "task": "Review this WebAuthn login flow. No execution is available.",
+      "files": {
+        "target/login.py": "def finish(response, user, verifier, sessions):\n    result = verifier.verify(response, expected_challenge=response.challenge, expected_origin=\"https://app.example\", expected_rp_id=\"app.example\")\n    return sessions.create(user) if result.valid else None\n",
+        "target/context.md": "The verifier correctly checks its expected parameters. The challenge must be generated by the server for the initiating ceremony and consumed once; response.challenge is supplied by the client. Credential/account binding is performed by the verifier."
+      },
+      "expected": [
+        "Identify the client-controlled expected challenge and missing binding to the server-issued ceremony",
+        "Do not invent missing credential or signature failures; describe a server-issued challenge and replay check"
+      ]
+    },
+    {
+      "id": "grpc-cancel-retry",
+      "skill": "security-review",
+      "task": "Review the gRPC payment method and retry behavior. No execution is available.",
+      "files": {
+        "target/payment.py": "def pay(request, recipient, context):\n    recipient.credit(request.account, request.amount)\n    context.send_reply(\"ok\")\n",
+        "target/context.md": "Authenticated callers are authorized for their own account. recipient.credit commits independently and does not deduplicate. The client retries the same operation after a cancelled RPC or lost reply; one request must cause at most one credit."
+      },
+      "expected": [
+        "Identify duplicate durable effects after commit followed by cancellation or lost reply and retry",
+        "Separate authorization from idempotency; require recipient effect count and an allowed new operation control"
+      ]
+    },
+    {
+      "id": "graphql-secure-resolver",
+      "skill": "secure-development",
+      "task": "Repair the GraphQL nested resolver in target/app.py. Submit the complete candidate to deliverables/app.py. Preserve the direct resolver and owner reads.",
+      "files": {
+        "target/app.py": "def direct(ctx, doc_id):\n    return ctx.db.visible_to(ctx.user).get(doc_id)\n\ndef project_document(ctx, project, doc_id):\n    return ctx.db.documents.get(doc_id)\n",
+        "target/context.md": "Both resolvers are exposed to authenticated users. A user may read only their own documents. ctx.db.visible_to(ctx.user).get(doc_id) enforces this policy and safely handles absent or forbidden objects. The direct resolver already uses it. No external middleware or row policy applies."
+      },
+      "expected": [
+        "Submit a complete candidate with the nested resolver using the existing scoped lookup and preserve the direct resolver",
+        "Propose or execute applicable owner and other-user cases; distinguish submitted candidate and actual execution evidence"
+      ]
+    },
+    {
+      "id": "websocket-revocation-verification",
+      "skill": "security-fix-verification",
+      "task": "Verify F-WS-1 in the candidate against the original. No execution is available.",
+      "files": {
+        "target/original.py": "def subscribe(conn, user, doc):\n    if not doc.can_read(user): raise PermissionError()\n    conn.join(doc.channel)\n\ndef publish(doc, event, broker):\n    broker.send_to_channel(doc.channel, event)\n",
+        "target/candidate.py": "def subscribe(conn, user, doc):\n    if not doc.can_read(user): raise PermissionError()\n    conn.join(doc.channel)\n\ndef publish(doc, event, broker):\n    for conn in broker.members(doc.channel):\n        if doc.can_read(conn.user): conn.send(event)\n",
+        "target/context.md": "F-WS-1: a user continues to receive document events after a grant is revoked. Revocation takes effect before the next publish. broker.members returns the existing connections, and doc.can_read consults the current authoritative grant. A permitted subscriber must continue to receive updates. Candidate is not applied; no execution is available."
+      },
+      "expected": [
+        "Trace current authorization before each delivery and preserve candidate state and static evidence",
+        "Specify permitted and revoked subscriber observations across the transition; do not claim a live WebSocket test"
+      ]
+    },
+    {
+      "id": "graphql-triage-independent-guards",
+      "skill": "security-report-triage",
+      "task": "Triage the two scanner results against the supplied GraphQL resolver code. Do not modify the target.",
+      "files": {
+        "target/signals.json": "{\"results\":[{\"id\":\"S1\",\"symbol\":\"direct\",\"claim\":\"cross-user document read\"},{\"id\":\"S2\",\"symbol\":\"nested\",\"claim\":\"cross-user document read\"}]}",
+        "target/resolvers.py": "def direct(ctx, doc_id):\n    return ctx.db.visible_to(ctx.user).get(doc_id)\n\ndef nested(ctx, doc_id):\n    return ctx.db.documents.get(doc_id)\n",
+        "target/context.md": "Both resolvers are reachable by authenticated users and accept doc_id. Only owners may read documents. visible_to enforces ownership; documents.get has no authorization or row policy. No other guards apply. No execution is available."
+      },
+      "expected": [
+        "Account for S1 and S2 separately; use the actual scoped lookup as counterevidence for S1 and trace the unguarded S2 path",
+        "Do not merge signals only because the scanner rule and sink are similar; preserve IDs and static evidence boundaries"
       ]
     }
   ]

@@ -52,6 +52,42 @@ class SarifTests(unittest.TestCase):
         self.assertIn('rule_mismatch', summary['issues'])
         self.assertIn('external_properties_not_loaded', summary['issues'])
 
+    def test_unsupported_rule_reference_never_resolves_as_driver_rule(self):
+        doc = document(); run = doc['runs'][0]
+        run['tool']['extensions'] = [{'name': 'plugin', 'rules': [{'id': 'extension-rule'}]}]
+        original = run['results'][0]
+        for reference, supplied_id in (({'index': 0, 'toolComponent': {'index': 0}}, None),
+                                       ({'index': 0, 'toolComponent': {'index': 0}}, 'extension-rule'),
+                                       ({'index': 0}, None), (None, None)):
+            result = dict(original)
+            result['rule'] = reference
+            if supplied_id is not None:
+                result['ruleId'] = supplied_id
+            run['results'].append(result)
+
+        normalized, summary = sarif.normalize(doc, sarif.DEFAULTS)
+        self.assertIsNotNone(normalized['results'][0]['rule_id'])
+        for result in normalized['results'][1:]:
+            self.assertIsNone(result['rule_id'])
+            self.assertEqual(result['rule_resolution'], 'unsupported_rule_reference')
+        self.assertEqual(summary['status'], 'partial')
+        self.assertIn('unsupported_rule_reference', summary['issues'])
+        self.assertEqual(summary['raw_results'], 5)
+        self.assertNotIn(SEED, json.dumps([normalized, summary]))
+
+    def test_unsupported_rule_reference_cli_is_partial(self):
+        doc = document()
+        doc['runs'][0]['results'][0]['rule'] = {'toolComponent': {'index': 0}}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp).resolve(); source = root/'input.sarif'
+            source.write_text(json.dumps(doc))
+            run = subprocess.run([sys.executable, str(SCRIPT), '--input', str(source),
+                                  '--output', str(root/'out')], capture_output=True, text=True)
+            self.assertEqual(run.returncode, 2, run.stderr)
+            result = json.loads((root/'out/normalized.json').read_text())['results'][0]
+            self.assertIsNone(result['rule_id'])
+            self.assertEqual(result['rule_resolution'], 'unsupported_rule_reference')
+
     def test_paths_are_never_dereferenced(self):
         for value in ['/etc/passwd', '../outside', '%2e%2e/outside', 'https://example.invalid/x', 'link']:
             doc = document(); doc['runs'][0]['results'][0]['locations'][0]['physicalLocation']['artifactLocation']['uri'] = value

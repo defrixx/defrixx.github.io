@@ -27,7 +27,7 @@ Present concrete outcomes, selected evidence and next actions. Preserve factual 
 
 ## Report evidence check
 
-Before delivery, reconcile each verdict with the recorded cases and counts at the assessed revision. Keep partially_fixed when any relevant bypass remains. A passing candidate remains a candidate until application to the named target is observed. State self-verification only when this assistant actually implemented the assessed change; a supplied fixture or patch does not establish authorship.
+Before delivery, reconcile each verdict with the recorded cases and counts at the assessed revision. When a relevant bypass remains, distinguish an established partial repair from an unchanged defect using the [verdict rules](references/verification-method.md). A passing candidate remains a candidate until application to the named target is observed. State self-verification only when this assistant actually implemented the assessed change; a supplied fixture or patch does not establish authorship.
 
 Only report a skill fingerprint when its bytes have actually been fingerprinted; a skill name is not a fingerprint. Use unknown when unavailable. Check case arguments against the actual function signature before presenting an example.
 
@@ -36,3 +36,5 @@ For a combined workflow, carry the report template's action ledger forward using
 ## Select acceptance cases
 
 Build a [repair bypass matrix](references/bypass-matrix.md) from the actual defective control and alternate callers. Use [decisive checks](references/decisive-checks.md) for sink observations and [lifecycle/recovery scenarios](references/lifecycle-and-recovery.md) for transitions and independent commits. Preserve the method's verdict rules; an unknown path is not a demonstrated failed repair.
+
+For findings involving GraphQL, WebSocket, HTTP intermediaries, JavaScript object mutation, SAML/WebAuthn or gRPC, select the applicable cases in the [protocol and runtime verification guide](references/protocol-runtime-verification.md).

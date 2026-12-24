@@ -16,6 +16,8 @@ Provide exact base/head revisions for a PR, or a repository revision and working
 
 Threat modeling, vulnerability discovery, reachability and prerequisite checks, attack analysis, and prioritized findings. The optional `scripts/pr_context.py` records local Git context for the assistant's subsequent code analysis. It requires Python 3.9+ and Git.
 
+For applicable systems, the [protocol and runtime guide](https://github.com/defrixx/defrixx.github.io/blob/main/skills/security-review/references/protocol-runtime-review.md) covers GraphQL resolvers and caches, WebSocket sessions, HTTP intermediaries, JavaScript prototype mutation, SAML/WebAuthn ceremonies, and gRPC streams and retries. Select checks from the actual architecture and available evidence.
+
 The helper also needs POSIX no-follow output support. Its PR comparison uses merge-base-to-head semantics; uncommitted and untracked content is recorded as dirty state but is not included in that diff. Review selected working-tree changes separately. Missing or ambiguous history produces an incomplete result rather than a fallback assessment of the current directory.
 
 ## Architecture, change impact, and decisive checks

@@ -217,7 +217,13 @@ def normalize(document, limits):
                              'fingerprints', 'partialFingerprints', 'baselineState', 'suppressions'))
             rule_id = result.get('ruleId')
             index = result.get('ruleIndex')
-            if index is not None:
+            # result.rule can select an extension component or contradict the
+            # legacy fields. This subset does not resolve descriptor references.
+            if 'rule' in result:
+                issues.add('unsupported_rule_reference')
+                record['rule_resolution'] = 'unsupported_rule_reference'
+                rule_id = None
+            elif index is not None:
                 if type(index) is int and 0 <= index < len(rules) and isinstance(rules[index], dict):
                     indexed = rules[index].get('id')
                     if rule_id is not None and indexed != rule_id:

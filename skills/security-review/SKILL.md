@@ -63,3 +63,4 @@ When passing findings to another stage, use the [handoff contract](references/ha
 - Select [architecture profiles](references/architecture-profiles.md) from observed interfaces; combine profiles for hybrid applications.
 - For derived data, revocation, queues or repeated effects, use [lifecycle and recovery](references/lifecycle-and-recovery.md).
 - Choose [decisive checks](references/decisive-checks.md) by defect mechanism and record allowed controls alongside forbidden effects.
+- For GraphQL, WebSocket, HTTP intermediaries, JavaScript object mutation, SAML/WebAuthn or gRPC, select the matching [protocol and runtime review guide](references/protocol-runtime-review.md).

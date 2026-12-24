@@ -93,7 +93,7 @@ def main():
             results.append(item)
             print(json.dumps({'id': item['id'], 'match': item['match'], 'repetition': repetition + 1}), flush=True)
     save(output / 'results.json', results)
-    return 0 if all(r['valid'] for r in results) else 1
+    return 0 if all(r['match'] for r in results) else 1
 
 if __name__ == '__main__':
     sys.exit(main())

@@ -1,7 +1,10 @@
 """Check benchmark plumbing; semantic model behavior requires a real model and review."""
+import contextlib
+import io
 import json
 from pathlib import Path
 import sys
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -57,6 +60,51 @@ class SecurityPilotTests(unittest.TestCase):
         self.assertFalse(result['valid'])
         self.assertFalse(result['match'])
         self.assertTrue(result['semantic_match'])
+
+    def test_routing_cli_exit_requires_every_strict_match(self):
+        def run_with(response_for_case):
+            with tempfile.TemporaryDirectory() as temp:
+                output = Path(temp) / 'routing'
+                argv = ['run_skill_routing.py', '--model', 'synthetic', '--output', str(output)]
+                def evaluate_with_mock(case, model, timeout, max_tokens):
+                    return original_evaluate(case, model, timeout, max_tokens, responder=response_for_case)
+
+                original_evaluate = routing.evaluate
+                with patch.object(sys, 'argv', argv), patch.object(routing, 'evaluate', evaluate_with_mock), contextlib.redirect_stdout(io.StringIO()):
+                    status = routing.main()
+                return status, json.loads((output / 'results.json').read_text())
+
+        cases = json.loads((routing.ROOT / 'evals/fixtures/skill-routing.json').read_text())['cases']
+        by_request = {case['request']: case['expected'] for case in cases}
+
+        def responder(path, payload, timeout):
+            expected = by_request[payload['messages'][1]['content']]
+            return {'choices': [{'finish_reason': 'stop', 'message': {'content': json.dumps(expected)}}]}
+
+        status, results = run_with(responder)
+        self.assertEqual(status, 0)
+        self.assertTrue(all(result['match'] for result in results))
+
+        def wrong_selection(path, payload, timeout):
+            response = responder(path, payload, timeout)
+            response['choices'][0]['message']['content'] = '["security-review"]'
+            return response
+
+        status, results = run_with(wrong_selection)
+        self.assertEqual(status, 1)
+        self.assertTrue(all(result['valid'] for result in results))
+        self.assertTrue(any(not result['match'] for result in results))
+
+        def fenced_selection(path, payload, timeout):
+            response = responder(path, payload, timeout)
+            message = response['choices'][0]['message']
+            message['content'] = '```json\n' + message['content'] + '\n```'
+            return response
+
+        status, results = run_with(fenced_selection)
+        self.assertEqual(status, 1)
+        self.assertTrue(all(result['semantic_match'] for result in results))
+        self.assertTrue(all(not result['valid'] for result in results))
 
 if __name__ == '__main__':
     unittest.main()

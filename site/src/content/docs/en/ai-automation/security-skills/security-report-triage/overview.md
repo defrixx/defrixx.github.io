@@ -18,6 +18,8 @@ The assistant accounts for every raw result, examines execution paths and guards
 
 Priority follows supported impact and exposure. Scanner severity, confidence, and the resulting priority remain separate.
 
+For relevant scanner signals, the [protocol and runtime triage guide](https://github.com/defrixx/defrixx.github.io/blob/main/skills/security-report-triage/references/protocol-runtime-triage.md) guides applicability checks for GraphQL, WebSocket, HTTP intermediaries, JavaScript prototype mutation, SAML/WebAuthn, and gRPC. It uses available code and deployment evidence to trace the reported signal.
+
 For AI-related signals, assess instruction integrity, model proposals, and effects actually performed by a tool or data sink separately. When prompt-integrity results are available, include them in the request-integrity assessment. Use authorization-gate and destination evidence to assess the performed action.
 
 ## Local SARIF processing

@@ -43,3 +43,5 @@ When handing off finding-based work, use the [handoff contract](references/hando
 ## Architecture and stateful changes
 
 Use [architecture profiles](references/architecture-profiles.md) to select controls against actual interfaces and actors, then map them to the requirements index's existing condition IDs. Profiles add selection guidance, not new normative requirements. For cached/deferred data, retries and independently committed effects, use [lifecycle and recovery scenarios](references/lifecycle-and-recovery.md) with the applicable authorization, business-logic, storage and event conditions. State the effective transition/recovery contract before implementation and test both permitted behavior and forbidden effects.
+
+When the change involves GraphQL, WebSocket, HTTP intermediaries, JavaScript object mutation, SAML/WebAuthn or gRPC, load the matching [protocol and runtime implementation guide](references/protocol-runtime-implementation.md). It refines existing conditions and identifies cases that need target-specific primary documentation; select only applicable properties.
