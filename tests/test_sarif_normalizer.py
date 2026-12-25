@@ -48,9 +48,25 @@ class SarifTests(unittest.TestCase):
         doc = document(); run = doc['runs'][0]
         run['results'][0]['ruleId'] = 'different'
         run['externalPropertyFileReferences'] = {'results': [{'location': {'uri': 'https://example.invalid/'+SEED}}]}
-        _, summary = sarif.normalize(doc, sarif.DEFAULTS)
+        normalized, summary = sarif.normalize(doc, sarif.DEFAULTS)
+        result = normalized['results'][0]
+        self.assertIsNone(result['rule_id'])
+        self.assertEqual(result['rule_resolution'], 'rule_mismatch')
+        self.assertEqual(result['result'], 0)
+        self.assertEqual(result['locations'][0]['region']['startLine'], 3)
+        self.assertEqual(summary['status'], 'partial')
         self.assertIn('rule_mismatch', summary['issues'])
         self.assertIn('external_properties_not_loaded', summary['issues'])
+
+    def test_agreeing_rule_id_and_index_preserve_identity(self):
+        doc = document()
+        results = doc['runs'][0]['results']
+        results.append(dict(results[0], ruleId=SEED))
+        normalized, summary = sarif.normalize(doc, sarif.DEFAULTS)
+        first, second = normalized['results']
+        self.assertIsNotNone(first['rule_id'])
+        self.assertEqual(first['rule_id'], second['rule_id'])
+        self.assertNotIn('rule_mismatch', summary['issues'])
 
     def test_unsupported_rule_reference_never_resolves_as_driver_rule(self):
         doc = document(); run = doc['runs'][0]

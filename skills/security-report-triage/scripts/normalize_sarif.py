@@ -228,7 +228,10 @@ def normalize(document, limits):
                     indexed = rules[index].get('id')
                     if rule_id is not None and indexed != rule_id:
                         issues.add('rule_mismatch')
-                    rule_id = rule_id if rule_id is not None else indexed
+                        record['rule_resolution'] = 'rule_mismatch'
+                        rule_id = None
+                    elif rule_id is None:
+                        rule_id = indexed
                 else:
                     issues.add('rule_index_unresolved')
             if not isinstance(rule_id, str):
